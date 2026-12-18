@@ -1,0 +1,266 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        || (request.auth.token.email is string && request.auth.token.email.lower() == 'siarahaly@gmail.com')
+      );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidEmail(val) {
+      return isValidString(val, 3, 254)
+        && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    // 3. Entity Validation Blueprints (no existing()/diff() here)
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'authProvider',
+          'emailVerified',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'authProvider',
+          'emailVerified',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidEmail(data.email)
+        && request.auth.token.email is string
+        && data.email.lower() == request.auth.token.email.lower()
+        && isValidString(data.displayName, 0, 40)
+        && data.authProvider in ['password', 'google.com', 'other']
+        && data.emailVerified is bool
+        && data.emailVerified == request.auth.token.email_verified
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTagsList(tags) {
+      return tags is list
+        && tags.size() <= 6
+        && (tags.size() == 0 || (tags[0] is string && tags[0].size() <= 32));
+    }
+
+    function isValidPermissionsList(perms) {
+      return perms is list
+        && perms.size() <= 4
+        && perms.hasOnly(['storage', 'notes']);
+    }
+
+    function isValidCommunityApp(data, appId) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'version',
+          'description',
+          'category',
+          'language',
+          'iconKey',
+          'accent',
+          'tags',
+          'permissions',
+          'source',
+          'authorUid',
+          'authorName',
+          'downloadsCount',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'version',
+          'description',
+          'category',
+          'language',
+          'iconKey',
+          'accent',
+          'tags',
+          'permissions',
+          'source',
+          'authorUid',
+          'authorName',
+          'downloadsCount',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == appId
+        && isValidString(data.name, 1, 48)
+        && isValidString(data.version, 1, 16)
+        && isValidString(data.description, 1, 260)
+        && data.category in ['Math', 'Science', 'Productivity', 'Notes', 'Games', 'Utilities']
+        && data.language in ['scholarscript', 'quanta']
+        && data.iconKey in ['calculator', 'flask', 'cards', 'timer', 'gamepad', 'note', 'code', 'bolt', 'compass', 'sparkles']
+        && isValidString(data.accent, 1, 80)
+        && isValidTagsList(data.tags)
+        && isValidPermissionsList(data.permissions)
+        && isValidString(data.source, 1, 100000)
+        && isValidId(data.authorUid)
+        && isValidString(data.authorName, 1, 48)
+        && data.downloadsCount is int
+        && data.downloadsCount >= 0
+        && data.status in ['published', 'hidden']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 4. Update Action Helpers
+    function isAccountDisplayNameAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+    }
+
+    function isAccountSyncAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'email',
+        'displayName',
+        'authProvider',
+        'emailVerified',
+        'updatedAt'
+      ]);
+    }
+
+    function isAppOwnerEditAction() {
+      return existing().authorUid == request.auth.uid
+        && incoming().authorUid == existing().authorUid
+        && incoming().downloadsCount == existing().downloadsCount
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'version',
+          'description',
+          'category',
+          'language',
+          'iconKey',
+          'accent',
+          'tags',
+          'permissions',
+          'source',
+          'authorName',
+          'status',
+          'updatedAt'
+        ]);
+    }
+
+    function isAppDownloadIncrementAction() {
+      return existing().status == 'published'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['downloadsCount', 'updatedAt'])
+        && incoming().downloadsCount == existing().downloadsCount + 1;
+    }
+
+    // 5. Minimal Private User Account Collection (no study data)
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && isOwner(userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAccountDisplayNameAction() || isAccountSyncAction());
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    // 6. Community App Store Collection (.ss and .qnt uploads)
+    match /communityApps/{appId} {
+      allow get: if isValidId(appId) && (
+        existing().status == 'published'
+        || (isSignedIn() && existing().authorUid == request.auth.uid)
+        || isAdmin()
+      );
+
+      allow list: if existing().status == 'published'
+        && request.query.limit != null
+        && request.query.limit <= 50;
+
+      allow create: if isVerifiedUser()
+        && isValidId(appId)
+        && isValidCommunityApp(incoming(), appId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().downloadsCount == 0
+        && incoming().status == 'published'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(appId)
+        && isValidCommunityApp(incoming(), appId)
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAppOwnerEditAction()
+          || isAppDownloadIncrementAction()
+          || isAdmin()
+        );
+
+      allow delete: if isValidId(appId) && (
+        (isVerifiedUser() && existing().authorUid == request.auth.uid)
+        || isAdmin()
+      );
+    }
+  }
+}

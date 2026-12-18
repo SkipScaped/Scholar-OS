@@ -1,0 +1,6 @@
+{
+  "name": "O Level Scholar OS",
+  "description": "Study smarter with Scholar OS: offline local AI, Gemini, Claude, ChatGPT, 3D STEM labs, notes, IDE, Quanta language, and 1,000+ universities. Local & Drive sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

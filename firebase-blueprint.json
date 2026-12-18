@@ -1,0 +1,192 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Minimal Firebase Auth account record. All study data (notes, flashcards, files) stays strictly local in IndexedDB or in the user's own Google Drive.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID and request.auth.uid (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address.",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional public author/display name.",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "authProvider": {
+          "type": "string",
+          "description": "Primary sign-in provider.",
+          "enum": ["password", "google.com", "other"]
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Informational mirror of request.auth.token.email_verified."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set strictly at creation (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated strictly on every write."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "authProvider",
+        "emailVerified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityApp": {
+      "title": "CommunityApp",
+      "description": "User-uploaded ScholarScript (.ss) or Quanta (.qnt) mini-app published to the Scholar App Store.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document ID matching the path wildcard (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display title of the app.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "version": {
+          "type": "string",
+          "description": "Semantic version label.",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "description": {
+          "type": "string",
+          "description": "Short description of what the app does.",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "category": {
+          "type": "string",
+          "description": "App store category.",
+          "enum": ["Math", "Science", "Productivity", "Notes", "Games", "Utilities"]
+        },
+        "language": {
+          "type": "string",
+          "description": "Source language identifier.",
+          "enum": ["scholarscript", "quanta"]
+        },
+        "iconKey": {
+          "type": "string",
+          "description": "Icon identifier from Scholar App Store icon set.",
+          "enum": ["calculator", "flask", "cards", "timer", "gamepad", "note", "code", "bolt", "compass", "sparkles"]
+        },
+        "accent": {
+          "type": "string",
+          "description": "Tailwind gradient accent token.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 6 short search tags."
+        },
+        "permissions": {
+          "type": "array",
+          "description": "Declared sandbox permissions (storage, notes)."
+        },
+        "source": {
+          "type": "string",
+          "description": "App source code (max 100,000 characters).",
+          "minLength": 1,
+          "maxLength": 100000
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Publisher Firebase Auth UID (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Publisher display name.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "downloadsCount": {
+          "type": "integer",
+          "description": "Total community installs."
+        },
+        "status": {
+          "type": "string",
+          "description": "Publication visibility state.",
+          "enum": ["published", "hidden"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set strictly at creation (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated strictly on every write."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "version",
+        "description",
+        "category",
+        "language",
+        "iconKey",
+        "accent",
+        "tags",
+        "permissions",
+        "source",
+        "authorUid",
+        "authorName",
+        "downloadsCount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserAccount"
+      },
+      "description": "Private minimal account record (no personal study/workspace data stored here)."
+    },
+    "/communityApps/{appId}": {
+      "schema": {
+        "$ref": "#/entities/CommunityApp"
+      },
+      "description": "Published community mini-apps uploaded by verified Scholar OS users."
+    }
+  }
+}
