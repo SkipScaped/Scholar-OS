@@ -156,6 +156,7 @@ export const INITIAL_VFS_FOLDERS: VfsFolder[] = [
   { id: 'folder-2210', name: 'Computer Science 2210', parentId: null, subject: 'Computer Science', createdAt: '2026-01-01T00:00:00.000Z' },
   { id: 'folder-4024', name: 'Mathematics 4024', parentId: null, subject: 'Mathematics', createdAt: '2026-01-01T00:00:00.000Z' },
   { id: 'folder-web', name: 'Saved Webpages', parentId: null, createdAt: '2026-01-01T00:00:00.000Z' },
+  { id: 'folder-downloads', name: 'Downloads', parentId: null, createdAt: '2026-01-01T00:00:00.000Z' },
   { id: 'folder-uploads', name: 'Uploads & Media', parentId: null, createdAt: '2026-01-01T00:00:00.000Z' },
 ];
 
@@ -273,13 +274,13 @@ export function createDefaultScholarState(): ScholarState {
     dockMagnify: true,
     dockAutoHide: false,
     aiEngine: 'auto',
-    geminiModel: 'gemini-4-hydrogen',
+    geminiModel: 'gemini-3.5-flash-lite',
     groqModel: 'llama-3.3-70b-versatile',
     claudeModel: 'claude-sonnet-4-20250514',
-    openrouterModel: 'google/gemini-2.5-flash',
+    openrouterModel: 'google/gemini-helium',
     openaiCompatModel: 'gpt-4o-mini',
     localHfModelId: 'onnx-community/Qwen2.5-0.5B-Instruct',
-    localVisionModelId: 'onnx-community/SmolVLM-500M-Instruct',
+    localVisionModelId: 'onnx-community/Florence-2-base-ft',
     localHfDevice: 'auto',
     pytorchServerUrl: 'http://localhost:8008',
     academicProfile: { ...DEFAULT_ACADEMIC_PROFILE },
@@ -465,7 +466,12 @@ export function normalizeScholarState(
     workbook: Array.isArray(parsed.workbook) ? parsed.workbook : defaults.workbook,
     vfsFolders:
       Array.isArray(parsed.vfsFolders) && parsed.vfsFolders.length > 0
-        ? parsed.vfsFolders
+        ? parsed.vfsFolders.some((f) => f?.id === 'folder-downloads')
+          ? parsed.vfsFolders
+          : [
+              ...parsed.vfsFolders,
+              { id: 'folder-downloads', name: 'Downloads', parentId: null, createdAt: '2026-01-01T00:00:00.000Z' },
+            ]
         : defaults.vfsFolders,
     vfsFiles: Array.isArray(parsed.vfsFiles) ? parsed.vfsFiles : [],
     desktopShortcuts: normalizeShortcuts(parsed.desktopShortcuts),
@@ -521,7 +527,7 @@ export function normalizeScholarState(
         : 'auto',
     geminiModel:
       typeof parsed.geminiModel === 'string' && parsed.geminiModel.trim()
-        ? parsed.geminiModel.trim()
+        ? parsed.geminiModel.trim().replace(/^gemini-(?:2\.5|2\.0|1\.5)-flash(?:-lite)?$/, 'gemini-3.5-flash-lite')
         : defaults.geminiModel,
     groqModel:
       typeof parsed.groqModel === 'string' && parsed.groqModel.trim()
@@ -533,7 +539,18 @@ export function normalizeScholarState(
         : defaults.claudeModel,
     openrouterModel:
       typeof parsed.openrouterModel === 'string' && parsed.openrouterModel.trim()
-        ? parsed.openrouterModel.trim()
+        ? (() => {
+            const slug = parsed.openrouterModel.trim();
+            const map: Record<string, string> = {
+              'google/gemini-2.5-flash': 'google/gemini-helium',
+              'google/gemini-2.5-pro': 'google/gemini-helium',
+              'google/gemini-2.0-flash': 'google/gemini-helium',
+              'anthropic/claude-3.5-haiku': 'anthropic/claude-haiku-5.5',
+              'openai/gpt-4o-mini': 'google/gemini-helium',
+              'qwen/qwen2.5-vl-72b-instruct:free': 'nvidia/nemotron-3.5-lightning:free',
+            };
+            return map[slug] ?? slug;
+          })()
         : defaults.openrouterModel,
     openaiCompatModel:
       typeof parsed.openaiCompatModel === 'string' && parsed.openaiCompatModel.trim()
@@ -545,7 +562,9 @@ export function normalizeScholarState(
         : defaults.localHfModelId,
     localVisionModelId:
       typeof parsed.localVisionModelId === 'string' && parsed.localVisionModelId.trim()
-        ? parsed.localVisionModelId
+        ? /^onnx-community\/smolvlm/i.test(parsed.localVisionModelId.trim())
+          ? 'onnx-community/Florence-2-base-ft'
+          : parsed.localVisionModelId.trim()
         : defaults.localVisionModelId,
     localHfDevice:
       parsed.localHfDevice === 'auto' || parsed.localHfDevice === 'wasm' || parsed.localHfDevice === 'webgpu'

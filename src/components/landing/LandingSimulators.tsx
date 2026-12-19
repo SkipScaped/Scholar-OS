@@ -383,7 +383,7 @@ export function FinderFormatMatrix() {
 const WORKFLOW_STAGES = [
   { num: '01', name: 'Pick Board', desc: 'Select from 103 boards, 10,000+ universities, or custom.', detail: 'Sign up once with FBISE, Cambridge, IB, CBSE, AP, WAEC, ATAR, any of 10,000+ world universities, or your own custom board.' },
   { num: '02', name: 'Capture', desc: 'Drop PDFs, Word, slides, and notes into Finder.', detail: 'Every file is stored locally in IndexedDB and indexed so you can preview it without leaving the OS.' },
-  { num: '03', name: 'Study', desc: 'Ask local AI or launch a custom pixel study agent.', detail: 'Run Qwen2.5, SmolVLM, or Florence-2 straight from cache on CPU or WebGPU — zero internet needed.' },
+  { num: '03', name: 'Study', desc: 'Ask local AI or launch a custom pixel study agent.', detail: 'Run Qwen2.5 or Florence-2 straight from cache on CPU or WebGPU — zero internet needed.' },
   { num: '04', name: 'Practice', desc: 'Run 2D/3D labs, flashcards, and .ss mini-apps.', detail: 'Turn weak topics into flashcards, simulate waves or optics, or build quick calculators in ScholarScript.' },
   { num: '05', name: 'Sync', desc: 'Keep everything local or enable optional sync.', detail: 'Connect Firebase or Google Drive, Docs, and Calendar only when you want cross-device backup.' },
 ] as const;
@@ -556,7 +556,7 @@ export function AllBoardsPosterWall({
         gsap.fromTo(
           rects,
           { opacity: 0.25 },
-          { opacity: 1, duration: 0.24, stagger: { amount: 0.18, from: 'random' }, ease: 'steps(3)' },
+          { opacity: 1, duration: 0.28, stagger: { amount: 0.16, from: 'random' }, ease: 'power2.out' },
         );
       }
     }

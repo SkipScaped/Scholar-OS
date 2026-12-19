@@ -5,7 +5,13 @@ import fs from 'fs';
 import dns from 'dns/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type, type GenerateContentParameters, type GenerateContentResponse } from '@google/genai';
+import {
+  GoogleGenAI,
+  ThinkingLevel,
+  Type,
+  type GenerateContentParameters,
+  type GenerateContentResponse,
+} from '@google/genai';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
   createLicenseBindingIfAbsent,
@@ -66,14 +72,18 @@ function extractErrorStatusAndMessage(error: unknown, fallback: string): { statu
     if (raw.includes('PERMISSION_DENIED') || raw.includes('API_KEY_INVALID')) status = 403;
     else if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) status = 429;
     else if (raw.includes('UNAVAILABLE') || raw.includes('503')) status = 503;
+    else if (raw.includes('NOT_FOUND') || raw.includes('does not exist')) status = 404;
+    else if (raw.includes('DEADLINE_EXCEEDED') || raw.includes('timed out') || raw.includes('AbortError')) status = 504;
   }
 
   if (status === 503) {
     message = 'AI service is temporarily busy. Please try again in a moment.';
+  } else if (status === 504) {
+    message = 'AI request timed out. Please retry — fast mode is recommended.';
   } else if (status === 429) {
     message = 'Free-tier AI rate limit reached. Please wait a few seconds and try again.';
   } else if (status === 403) {
-    message = 'Please check your GEMINI_API_KEY in Settings > Secrets.';
+    message = 'Please check your AI API key in Settings > Secrets.';
   }
 
   return { status, message };
@@ -82,9 +92,10 @@ function extractErrorStatusAndMessage(error: unknown, fallback: string): { statu
 type CloudProvider = 'gemini' | 'groq' | 'claude' | 'openrouter' | 'openai-compat';
 
 const GROQ_VISION_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
+const OPENROUTER_FREE_FALLBACK = 'nvidia/nemotron-3.5-lightning:free';
 
 const PROVIDER_MODELS: Record<CloudProvider, string[]> = {
-  gemini: ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'],
+  gemini: ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'],
   groq: [
     'llama-3.3-70b-versatile',
     GROQ_VISION_MODEL,
@@ -93,13 +104,97 @@ const PROVIDER_MODELS: Record<CloudProvider, string[]> = {
   ],
   claude: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-20241022'],
   openrouter: [
-    'google/gemini-2.5-flash',
-    'anthropic/claude-3.5-haiku',
-    'openai/gpt-4o-mini',
-    'qwen/qwen2.5-vl-72b-instruct:free',
+    'google/gemini-helium',
+    'anthropic/claude-haiku-5.5',
+    OPENROUTER_FREE_FALLBACK,
   ],
   'openai-compat': ['gpt-4o-mini', 'gpt-4o'],
 };
+
+const RETIRED_MODEL_MAP: Partial<Record<CloudProvider, Record<string, string>>> = {
+  gemini: {
+    'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+    'gemini-2.5-pro': 'gemini-helium',
+    'gemini-2.0-flash': 'gemini-3.5-flash-lite',
+    'gemini-2.0-flash-lite': 'gemini-3.5-flash-lite',
+    'gemini-1.5-flash': 'gemini-3.5-flash-lite',
+    'gemini-1.5-pro': 'gemini-3.5-flash-lite',
+  },
+  openrouter: {
+    'google/gemini-2.5-flash': 'google/gemini-helium',
+    'google/gemini-2.5-pro': 'google/gemini-helium',
+    'google/gemini-2.0-flash': 'google/gemini-helium',
+    'anthropic/claude-3.5-haiku': 'anthropic/claude-haiku-5.5',
+    'openai/gpt-4o-mini': 'google/gemini-helium',
+    'qwen/qwen2.5-vl-72b-instruct:free': OPENROUTER_FREE_FALLBACK,
+  },
+};
+
+const GROQ_NON_CHAT_RE =
+  /whisper|guard|tts|playai|orpheus|embed|moderation|audio|stt|safeguard|prompt-guard|allam/i;
+
+let groqModelsCache: { keyHash: string; models: string[]; fetchedAt: number; ttlMs: number } | null = null;
+
+function hashShort(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex').slice(0, 12);
+}
+
+function rankGroqModels(ids: string[]): string[] {
+  const score = (id: string): number => {
+    const low = id.toLowerCase();
+    if (low.includes('llama-3.3-70b')) return 0;
+    if (low.includes('llama-4')) return 1;
+    if (low.includes('qwen')) return 2;
+    if (low.includes('gpt-oss')) return 3;
+    if (low.includes('llama-3.1-8b')) return 4;
+    if (low.includes('llama')) return 5;
+    if (low.includes('deepseek')) return 6;
+    return 10;
+  };
+  return [...new Set(ids)].sort((a, b) => score(a) - score(b) || a.localeCompare(b));
+}
+
+async function discoverLiveGroqModels(apiKey: string, forceRefresh = false): Promise<string[] | null> {
+  const keyHash = hashShort(apiKey);
+  if (
+    !forceRefresh &&
+    groqModelsCache &&
+    groqModelsCache.keyHash === keyHash &&
+    Date.now() - groqModelsCache.fetchedAt < groqModelsCache.ttlMs
+  ) {
+    return groqModelsCache.models;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_000);
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/models', {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!res.ok) {
+      groqModelsCache = { keyHash, models: [], fetchedAt: Date.now(), ttlMs: 60_000 };
+      return null;
+    }
+    const data = (await res.json()) as { data?: Array<{ id?: string; active?: boolean }> };
+    const filtered = (data.data ?? [])
+      .filter((m) => typeof m.id === 'string' && m.active !== false && !GROQ_NON_CHAT_RE.test(m.id))
+      .map((m) => m.id as string);
+    const ranked = rankGroqModels(filtered);
+    groqModelsCache = {
+      keyHash,
+      models: ranked,
+      fetchedAt: Date.now(),
+      ttlMs: ranked.length > 0 ? 10 * 60_000 : 2 * 60_000,
+    };
+    return ranked;
+  } catch {
+    groqModelsCache = { keyHash, models: [], fetchedAt: Date.now(), ttlMs: 60_000 };
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const DEFAULT_SYSTEM_INSTRUCTION =
   'You are a concise Cambridge GCE O Level exam coach for Physics (5054), Chemistry (5070), Computer Science (2210), and Mathematics (4024). Use plain text and clean Markdown.';
@@ -116,14 +211,19 @@ function getProviderAvailability(): Record<CloudProvider, boolean> {
   };
 }
 
-function pickAllowedModel(provider: CloudProvider, requested?: string): string {
-  const list = PROVIDER_MODELS[provider];
-  const trimmed = requested?.trim() || '';
-  if (trimmed && list.includes(trimmed)) {
-    return trimmed;
+function pickAllowedModel(
+  provider: CloudProvider,
+  requested?: string,
+  liveModels?: string[],
+): string {
+  const list = liveModels && liveModels.length > 0 ? liveModels : PROVIDER_MODELS[provider];
+  const raw = requested?.trim() || '';
+  const remapped = raw ? RETIRED_MODEL_MAP[provider]?.[raw] ?? raw : '';
+  if (remapped && list.includes(remapped)) {
+    return remapped;
   }
-  if ((provider === 'openrouter' || provider === 'openai-compat') && isValidModelSlug(trimmed)) {
-    return trimmed;
+  if ((provider === 'openrouter' || provider === 'openai-compat') && isValidModelSlug(remapped)) {
+    return remapped;
   }
   return list[0];
 }
@@ -166,38 +266,98 @@ function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s.`));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+function buildGeminiConfigForModel(
+  model: string,
+  baseConfig: GenerateContentParameters['config'] | undefined,
+  stripTools: boolean,
+): GenerateContentParameters['config'] | undefined {
+  const next: Record<string, unknown> = baseConfig ? { ...baseConfig } : {};
+  if (stripTools) {
+    delete next.tools;
+  }
+  const isThinkingFamily = model === 'gemini-4-hydrogen' || model === 'gemini-helium';
+  if (isThinkingFamily) {
+    delete next.temperature;
+    delete next.topP;
+    if (!next.thinkingConfig) {
+      next.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+    }
+    if (typeof next.maxOutputTokens === 'number' && next.maxOutputTokens < 1024) {
+      next.maxOutputTokens = 1024;
+    }
+  }
+  return Object.keys(next).length > 0 ? (next as GenerateContentParameters['config']) : undefined;
+}
+
 async function generateWithRetry(
   ai: GoogleGenAI,
   params: Omit<GenerateContentParameters, 'model'>,
   allowSearchFallback = false,
   preferredModel?: string,
-): Promise<GenerateContentResponse> {
+): Promise<{ response: GenerateContentResponse; model: string }> {
   const primary = pickAllowedModel('gemini', preferredModel);
-  const secondary = primary === 'gemini-4-hydrogen' ? 'gemini-3.5-flash-lite' : 'gemini-4-hydrogen';
-  const attempts: Array<{ model: string; stripTools: boolean; delayMs: number }> = [
-    { model: primary, stripTools: false, delayMs: 0 },
-    { model: primary, stripTools: false, delayMs: 650 },
-    { model: secondary, stripTools: allowSearchFallback, delayMs: 250 },
-    { model: primary, stripTools: allowSearchFallback, delayMs: 300 },
+  const secondary = primary === 'gemini-3.5-flash-lite' ? 'gemini-helium' : 'gemini-3.5-flash-lite';
+  const attempts: Array<{ model: string; stripTools: boolean; delayMs: number; timeoutMs: number }> = [
+    {
+      model: primary,
+      stripTools: false,
+      delayMs: 0,
+      timeoutMs: primary === 'gemini-3.5-flash-lite' ? 20_000 : 18_000,
+    },
+    {
+      model: secondary,
+      stripTools: allowSearchFallback,
+      delayMs: 150,
+      timeoutMs: 22_000,
+    },
   ];
+  if (allowSearchFallback) {
+    attempts.push({
+      model: 'gemini-3.5-flash-lite',
+      stripTools: true,
+      delayMs: 200,
+      timeoutMs: 20_000,
+    });
+  }
 
   let lastError: unknown;
   for (const step of attempts) {
     if (step.delayMs > 0) await sleep(step.delayMs);
     try {
-      const nextConfig =
-        step.stripTools && params.config
-          ? { ...params.config, tools: undefined }
-          : params.config;
-      return await ai.models.generateContent({
-        ...params,
-        model: step.model,
-        config: nextConfig,
-      });
+      const nextConfig = buildGeminiConfigForModel(step.model, params.config, step.stripTools);
+      const response = await withTimeout(
+        ai.models.generateContent({
+          ...params,
+          model: step.model,
+          config: nextConfig,
+        }),
+        step.timeoutMs,
+        `Gemini (${step.model})`,
+      );
+      return { response, model: step.model };
     } catch (err) {
       lastError = err;
       const { status } = extractErrorStatusAndMessage(err, 'AI request failed');
-      if (status !== 503 && status !== 429 && status !== 400) {
+      const isTimeout = err instanceof Error && err.message.includes('timed out');
+      if (!isTimeout && status !== 503 && status !== 504 && status !== 429 && status !== 400 && status !== 404) {
         throw err;
       }
     }
@@ -281,42 +441,25 @@ function buildOpenAiMessages(
   return [{ role: 'system', content: systemInstruction }, ...mapped];
 }
 
-async function callGroqText(params: {
-  prompt: string;
-  messages?: ChatTurnMessage[];
-  attachments?: InboundAttachment[];
-  systemInstruction?: string;
-  model?: string;
-  maxTokens?: number;
-  jsonMode?: boolean;
-}): Promise<{ text: string; model: string }> {
-  const apiKey = process.env.GROQ_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error('GROQ_API_KEY is not configured in Settings > Secrets.');
-  }
-  const imageAtts = (params.attachments ?? []).filter((a) => a.mimeType.startsWith('image/'));
-  let model = pickAllowedModel('groq', params.model);
-  if (imageAtts.length > 0 && !/vision|llama-4-scout|llama-4-maverick/i.test(model)) {
-    model = GROQ_VISION_MODEL;
-  }
+async function executeGroqRequest(
+  apiKey: string,
+  model: string,
+  conversation: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>,
+  systemInstruction: string,
+  imageAtts: InboundAttachment[],
+  maxTokens?: number,
+  jsonMode?: boolean,
+): Promise<{ ok: boolean; status: number; text: string; errorMessage: string }> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 40_000);
+  const timer = setTimeout(() => controller.abort(), 30_000);
   try {
-    const conversation =
-      params.messages && params.messages.length > 0
-        ? params.messages
-        : [{ role: 'user' as const, content: params.prompt }];
     const body: Record<string, unknown> = {
       model,
-      messages: buildOpenAiMessages(
-        conversation,
-        params.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION,
-        imageAtts,
-      ),
-      max_tokens: Math.min(Math.max(params.maxTokens ?? 1024, 64), 4096),
-      temperature: params.jsonMode ? 0.2 : 0.4,
+      messages: buildOpenAiMessages(conversation, systemInstruction, imageAtts),
+      max_tokens: Math.min(Math.max(maxTokens ?? 1024, 64), 4096),
+      temperature: jsonMode ? 0.2 : 0.4,
     };
-    if (params.jsonMode && imageAtts.length === 0) {
+    if (jsonMode && imageAtts.length === 0) {
       body.response_format = { type: 'json_object' };
     }
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -333,13 +476,102 @@ async function callGroqText(params: {
       error?: { message?: string };
     };
     if (!res.ok) {
-      const msg = data?.error?.message || `Groq API returned HTTP ${res.status}`;
-      throw new Error(msg);
+      return {
+        ok: false,
+        status: res.status,
+        text: '',
+        errorMessage: data?.error?.message || `Groq API returned HTTP ${res.status}`,
+      };
     }
-    return { text: data.choices?.[0]?.message?.content?.trim() || '', model };
+    return {
+      ok: true,
+      status: res.status,
+      text: data.choices?.[0]?.message?.content?.trim() || '',
+      errorMessage: '',
+    };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function callGroqText(params: {
+  prompt: string;
+  messages?: ChatTurnMessage[];
+  attachments?: InboundAttachment[];
+  systemInstruction?: string;
+  model?: string;
+  maxTokens?: number;
+  jsonMode?: boolean;
+}): Promise<{ text: string; model: string }> {
+  const apiKey = process.env.GROQ_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error('GROQ_API_KEY is not configured in Settings > Secrets.');
+  }
+  const imageAtts = (params.attachments ?? []).filter((a) => a.mimeType.startsWith('image/'));
+  const liveModels = await discoverLiveGroqModels(apiKey, false);
+  if (Array.isArray(liveModels) && liveModels.length === 0) {
+    throw new Error(
+      'No accessible chat models were found for this Groq API key. Enable a chat model in your Groq console or switch to Auto / Gemini.',
+    );
+  }
+  const selectModel = (pool: string[] | null): string => {
+    const chosen = pickAllowedModel('groq', params.model, pool && pool.length > 0 ? pool : undefined);
+    if (imageAtts.length > 0 && !/vision|llama-4-scout|llama-4-maverick|vl/i.test(chosen)) {
+      const visionCandidate = pool?.find((id) => /vision|llama-4-scout|llama-4-maverick|vl/i.test(id));
+      return visionCandidate || chosen;
+    }
+    return chosen;
+  };
+
+  let model = selectModel(liveModels);
+  const conversation =
+    params.messages && params.messages.length > 0
+      ? params.messages
+      : [{ role: 'user' as const, content: params.prompt }];
+  const systemInstruction = params.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION;
+
+  const first = await executeGroqRequest(
+    apiKey,
+    model,
+    conversation,
+    systemInstruction,
+    imageAtts,
+    params.maxTokens,
+    params.jsonMode,
+  );
+  if (first.ok) {
+    return { text: first.text, model };
+  }
+
+  const missingModel =
+    first.status === 404 ||
+    /does not exist|do not have access|decommissioned|not found|invalid_model/i.test(first.errorMessage);
+  if (missingModel) {
+    const refreshed = await discoverLiveGroqModels(apiKey, true);
+    if (refreshed && refreshed.length > 0) {
+      const fallbackModel = refreshed.find((m) => m !== model) || refreshed[0];
+      if (fallbackModel && fallbackModel !== model) {
+        model = fallbackModel;
+        const retry = await executeGroqRequest(
+          apiKey,
+          model,
+          conversation,
+          systemInstruction,
+          imageAtts,
+          params.maxTokens,
+          params.jsonMode,
+        );
+        if (retry.ok) {
+          return { text: retry.text, model };
+        }
+        throw new Error(retry.errorMessage);
+      }
+    }
+    throw new Error(
+      'No accessible chat models were found for this Groq API key. Enable a chat model in your Groq console or switch to Auto / Gemini.',
+    );
+  }
+  throw new Error(first.errorMessage);
 }
 
 async function callClaudeText(params: {
@@ -466,52 +698,84 @@ async function callOpenRouterOrCompatText(
       : `${cleanBase}/chat/completions`;
   }
 
-  const model = pickAllowedModel(kind, params.model);
+  const primaryModel = pickAllowedModel(kind, params.model);
   const imageAtts = (params.attachments ?? []).filter((a) => a.mimeType.startsWith('image/'));
   const conversation =
     params.messages && params.messages.length > 0
       ? params.messages
       : [{ role: 'user' as const, content: params.prompt }];
+  const openAiMessages = buildOpenAiMessages(
+    conversation,
+    params.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION,
+    imageAtts,
+  );
+  const label = kind === 'openrouter' ? 'OpenRouter' : 'OpenAI-compatible API';
 
-  const body: Record<string, unknown> = {
-    model,
-    messages: buildOpenAiMessages(
-      conversation,
-      params.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION,
-      imageAtts,
-    ),
-    max_tokens: Math.min(Math.max(params.maxTokens ?? 1024, 64), 4096),
-    temperature: params.jsonMode ? 0.2 : 0.4,
-  };
-  if (params.jsonMode && imageAtts.length === 0) {
-    body.response_format = { type: 'json_object' };
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45_000);
-  try {
-    const res = await fetch(endpointUrl, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-        ...extraHeaders,
-      },
-      body: JSON.stringify(body),
-    });
-    const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-      error?: { message?: string };
+  const sendAttempt = async (modelId: string) => {
+    const body: Record<string, unknown> = {
+      model: modelId,
+      messages: openAiMessages,
+      max_tokens: Math.min(Math.max(params.maxTokens ?? 1024, 64), 4096),
+      temperature: params.jsonMode ? 0.2 : 0.4,
     };
-    if (!res.ok) {
-      const label = kind === 'openrouter' ? 'OpenRouter' : 'OpenAI-compatible API';
-      throw new Error(data?.error?.message || `${label} returned HTTP ${res.status}`);
+    if (params.jsonMode && imageAtts.length === 0) {
+      body.response_format = { type: 'json_object' };
     }
-    return { text: data.choices?.[0]?.message?.content?.trim() || '', model };
-  } finally {
-    clearTimeout(timer);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const res = await fetch(endpointUrl, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          ...extraHeaders,
+        },
+        body: JSON.stringify(body),
+      });
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        return {
+          ok: false as const,
+          status: res.status,
+          errorMessage: data?.error?.message || `${label} returned HTTP ${res.status}`,
+        };
+      }
+      return {
+        ok: true as const,
+        text: data.choices?.[0]?.message?.content?.trim() || '',
+        model: modelId,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const first = await sendAttempt(primaryModel);
+  if (first.ok) {
+    return { text: first.text, model: first.model };
   }
+
+  const canFallbackToFree =
+    kind === 'openrouter' &&
+    primaryModel !== OPENROUTER_FREE_FALLBACK &&
+    (first.status === 404 ||
+      first.status === 402 ||
+      /no longer available|no endpoints found|requires more credits|not a valid model|unavailable/i.test(
+        first.errorMessage,
+      ));
+  if (canFallbackToFree) {
+    const retry = await sendAttempt(OPENROUTER_FREE_FALLBACK);
+    if (retry.ok) {
+      return { text: retry.text, model: retry.model };
+    }
+    throw new Error(retry.errorMessage);
+  }
+  throw new Error(first.errorMessage);
 }
 
 async function runProviderText(params: {
@@ -528,18 +792,32 @@ async function runProviderText(params: {
   const atts = params.attachments ?? [];
   let lastError: unknown;
 
+  const explicitSingle = order.length === 1;
   for (const prov of order) {
+    const scopedParams = explicitSingle ? params : { ...params, model: undefined };
     try {
       if (prov === 'groq') {
-        const res = await callGroqText(params);
+        const res = await callGroqText(scopedParams);
+        if (!res.text && !explicitSingle) {
+          lastError = new Error('Groq returned an empty response.');
+          continue;
+        }
         return { text: res.text, provider: 'groq', model: res.model };
       }
       if (prov === 'claude') {
-        const res = await callClaudeText(params);
+        const res = await callClaudeText(scopedParams);
+        if (!res.text && !explicitSingle) {
+          lastError = new Error('Claude returned an empty response.');
+          continue;
+        }
         return { text: res.text, provider: 'claude', model: res.model };
       }
       if (prov === 'openrouter' || prov === 'openai-compat') {
-        const res = await callOpenRouterOrCompatText(prov, params);
+        const res = await callOpenRouterOrCompatText(prov, scopedParams);
+        if (!res.text && !explicitSingle) {
+          lastError = new Error(`${prov} returned an empty response.`);
+          continue;
+        }
         return { text: res.text, provider: prov, model: res.model };
       }
       const clients = getAiClients();
@@ -548,7 +826,71 @@ async function runProviderText(params: {
           'No AI provider key is configured. Add GEMINI_API_KEY, GROQ_API_KEY, ANTHROPIC_API_KEY, or OPENROUTER_API_KEY in Settings > Secrets.',
         );
       }
-      const model = pickAllowedModel('gemini', params.model);
+      const requestedGeminiModel = scopedParams.model;
+      const targetGeminiModel = pickAllowedModel('gemini', requestedGeminiModel);
+      const systemInstruction = params.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION;
+
+      if (targetGeminiModel === 'gemini-helium' || targetGeminiModel === 'gemini-4-hydrogen') {
+        try {
+          type InteractionBlock =
+            | { type: 'text'; text: string }
+            | { type: 'image'; mime_type: string; data: string }
+            | { type: 'document'; mime_type: string; data: string };
+          type InteractionTurn = {
+            type: 'user_input' | 'model_output';
+            content: InteractionBlock[];
+          };
+
+          const attBlocks: InteractionBlock[] = atts.map((att) =>
+            att.mimeType === 'application/pdf'
+              ? { type: 'document', mime_type: att.mimeType, data: att.base64 }
+              : { type: 'image', mime_type: att.mimeType, data: att.base64 },
+          );
+
+          let interactionInput: string | InteractionBlock[] | InteractionTurn[];
+          if (params.messages && params.messages.length > 0) {
+            const nonSys = params.messages.filter((m) => m.role !== 'system');
+            const lastUserIdx = [...nonSys].map((m) => m.role).lastIndexOf('user');
+            interactionInput = nonSys.map((m, idx) => ({
+              type: m.role === 'assistant' ? 'model_output' : 'user_input',
+              content:
+                m.role === 'user' && idx === lastUserIdx && attBlocks.length > 0
+                  ? [...attBlocks, { type: 'text', text: m.content }]
+                  : [{ type: 'text', text: m.content }],
+            }));
+          } else if (attBlocks.length > 0) {
+            interactionInput = [...attBlocks, { type: 'text', text: params.prompt }];
+          } else {
+            interactionInput = params.prompt;
+          }
+
+          const interaction = await withTimeout(
+            clients.ai.interactions.create({
+              model: targetGeminiModel,
+              input: interactionInput as Parameters<typeof clients.ai.interactions.create>[0]['input'],
+              system_instruction: systemInstruction,
+              generation_config: {
+                thinking_level: targetGeminiModel === 'gemini-helium' ? 'minimal' : 'low',
+              },
+              ...(params.jsonMode
+                ? { response_format: { type: 'text', mime_type: 'application/json' } }
+                : {}),
+              store: false,
+            } as Parameters<typeof clients.ai.interactions.create>[0]),
+            25_000,
+            `Gemini (${targetGeminiModel})`,
+          );
+
+          const interText = ((interaction as { output_text?: string }).output_text ?? '').trim();
+          if (interText) {
+            return { text: interText, provider: 'gemini', model: targetGeminiModel };
+          }
+          console.warn(`Interactions API returned empty text for ${targetGeminiModel}; falling back to gemini-3.5-flash-lite`);
+        } catch (interErr) {
+          console.warn(`Interactions API failed for ${targetGeminiModel}; falling back to gemini-3.5-flash-lite`, interErr);
+        }
+      }
+
       const attachmentParts = atts.map((att) => ({
         inlineData: { mimeType: att.mimeType, data: att.base64 },
       }));
@@ -572,23 +914,30 @@ async function runProviderText(params: {
         contents = params.prompt;
       }
 
-      const response = await generateWithRetry(
+      const { response, model } = await generateWithRetry(
         clients.ai,
         {
           contents,
           config: {
-            systemInstruction: params.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION,
+            systemInstruction,
             ...(params.maxTokens ? { maxOutputTokens: Math.min(Math.max(params.maxTokens, 64), 4096) } : {}),
             ...(params.jsonMode ? { responseMimeType: 'application/json' } : {}),
           },
         },
         false,
-        model,
+        targetGeminiModel === 'gemini-helium' || targetGeminiModel === 'gemini-4-hydrogen'
+          ? 'gemini-3.5-flash-lite'
+          : targetGeminiModel,
       );
-      return { text: (response.text ?? '').trim(), provider: 'gemini', model };
+      const text = (response.text ?? '').trim();
+      if (!text && !explicitSingle) {
+        lastError = new Error('Gemini returned an empty response.');
+        continue;
+      }
+      return { text, provider: 'gemini', model };
     } catch (err) {
       lastError = err;
-      if (order.length === 1) throw err;
+      if (explicitSingle) throw err;
     }
   }
   throw lastError instanceof Error ? lastError : new Error('All configured AI providers failed.');
@@ -750,15 +1099,32 @@ app.patch('/api/workspace', requireAuth, async (req: AuthRequest, res) => {
 });
 
 // 0. AI Provider Status (booleans only — never expose secret values) & Unified Chat
-app.get('/api/ai/providers', (_req, res) => {
+app.get('/api/ai/providers', async (_req, res) => {
   const avail = getProviderAvailability();
+  let groqModels = PROVIDER_MODELS.groq;
+  let groqAvailable = avail.groq;
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  if (avail.groq && groqKey) {
+    const discovered = await discoverLiveGroqModels(groqKey, false);
+    if (Array.isArray(discovered)) {
+      if (discovered.length > 0) {
+        groqModels = discovered;
+      } else {
+        groqAvailable = false;
+        groqModels = [];
+      }
+    }
+  }
   res.json({
     gemini: avail.gemini,
-    groq: avail.groq,
+    groq: groqAvailable,
     claude: avail.claude,
     openrouter: avail.openrouter,
     openaiCompat: avail['openai-compat'],
-    models: PROVIDER_MODELS,
+    models: {
+      ...PROVIDER_MODELS,
+      groq: groqModels,
+    },
   });
 });
 
@@ -1100,7 +1466,7 @@ app.post('/api/ai/youtube-recommend', async (req, res) => {
       res.status(400).json({ error: 'Topic is required.' });
       return;
     }
-    const response = await generateWithRetry(
+    const { response } = await generateWithRetry(
       clients.ai,
       {
         contents: `A student studying Cambridge GCE O Level ${subject || 'STEM'} is struggling with "${topic}". Details: "${struggleNote || 'Needs clear step-by-step intuition and exam worked examples'}".
@@ -1153,7 +1519,7 @@ Extract high-yield revision material aligned with Cambridge GCE O Level (${subje
 2) 4 flashcards (front/back)
 3) 3 multiple-choice quiz questions with 4 options, correctIndex (0-3), and explanation.`;
 
-    const response = await generateWithRetry(
+    const { response } = await generateWithRetry(
       clients.ai,
       {
         contents: prompt,
@@ -1233,7 +1599,7 @@ Wake time: ${wakeTime || '07:00'}, Sleep time: ${sleepTime || '22:30'}
 Days to exams: ${examCountdownDays ?? 45}
 Include active recall blocks, past-paper timed sprints, spaced repetition review, meals, breaks, and dedicated hobby blocks so burnout never happens.`;
 
-    const response = await generateWithRetry(clients.ai, {
+    const { response } = await generateWithRetry(clients.ai, {
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
@@ -1284,7 +1650,7 @@ app.post('/api/ai/workbook', async (req, res) => {
     };
     const prompt = `Generate ${Math.min(Math.max(count ?? 4, 2), 8)} authentic Cambridge GCE O Level ${subject || 'Physics'} questions on "${topic || 'General Revision'}" at "${difficulty || 'Mixed Paper 1 & 2'}" difficulty. Include marks, command word, mark-scheme keywords, and worked solution.`;
 
-    const response = await generateWithRetry(clients.ai, {
+    const { response } = await generateWithRetry(clients.ai, {
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
@@ -1330,7 +1696,7 @@ app.post('/api/ai/research', async (req, res) => {
       res.status(400).json({ error: 'Research query is required.' });
       return;
     }
-    const response = await generateWithRetry(
+    const { response } = await generateWithRetry(
       clients.ai,
       {
         contents: `Conduct thorough Cambridge GCE O Level (5054/5070/2210/4024) academic research on: "${query.trim()}". Provide latest syllabus context, examiner expectations, key formulas/mechanisms, and common pitfalls.`,
@@ -1584,7 +1950,7 @@ app.get('/api/browser/search', async (req, res) => {
   }
 });
 
-// 12. Built-in Browser Safe Proxy (strips frame-blocking headers + bridges link clicks to parent BrowserApp)
+// 12. Built-in Browser Safe Proxy (strips frame-blocking headers + bridges link clicks & titles to BrowserApp)
 app.get('/api/browser/proxy', async (req, res) => {
   try {
     const rawUrl = String(req.query.url || '').trim();
@@ -1598,13 +1964,14 @@ app.get('/api/browser/proxy', async (req, res) => {
         'User-Agent':
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
       },
-      9000,
+      10000,
     );
 
     const contentType = upstream.headers.get('content-type') || 'text/html; charset=utf-8';
     const rawBody = await upstream.text();
-    const boundedBody = rawBody.slice(0, 2_000_000);
+    const boundedBody = rawBody.slice(0, 2_500_000);
 
     if (!contentType.includes('html')) {
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -1612,30 +1979,73 @@ app.get('/api/browser/proxy', async (req, res) => {
       return;
     }
 
+    const titleMatch = boundedBody.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const pageTitle = titleMatch ? stripTags(titleMatch[1]).slice(0, 140) : new URL(finalUrl).hostname;
+
     const sanitized = boundedBody
       .replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '')
       .replace(/<meta[^>]+http-equiv=["']?X-Frame-Options["']?[^>]*>/gi, '')
-      .replace(/<script[\s\S]*?<\/script>/gi, '');
+      .replace(/<meta[^>]+http-equiv=["']?refresh["']?[^>]*>/gi, '')
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<iframe[\s\S]*?<\/iframe>/gi, '');
 
     const hostHeader = req.get('host');
     const forwardedProto = req.get('x-forwarded-proto')?.split(',')[0]?.trim();
     const proto = forwardedProto || req.protocol || 'https';
     const parentOrigin = hostHeader ? `${proto}://${hostHeader}` : '*';
     const safeFinalUrlForJs = JSON.stringify(finalUrl).replace(/<\//g, '<\\/');
+    const safeTitleForJs = JSON.stringify(pageTitle).replace(/<\//g, '<\\/');
 
     const bridgeInject = `<base href="${escapeHtml(finalUrl)}" />
+<style data-scholar-proxy-style>
+  html, body { max-width: 100%; overflow-x: hidden; }
+  img, video, svg, table { max-width: 100%; height: auto; }
+  pre, code { white-space: pre-wrap; word-break: break-word; }
+  a { cursor: pointer; }
+</style>
 <script>
-document.addEventListener('click', function(e) {
-  var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-  if (!a) return;
-  var href = a.getAttribute('href') || '';
-  if (!href || href.startsWith('#') || /^javascript:/i.test(href)) return;
-  e.preventDefault();
+(function() {
+  var origin = ${JSON.stringify(parentOrigin)};
+  var finalUrl = ${safeFinalUrlForJs};
+  var title = ${safeTitleForJs};
   try {
-    var abs = new URL(href, ${safeFinalUrlForJs}).toString();
-    window.parent.postMessage({ type: 'scholar-browser-navigate', url: abs }, ${JSON.stringify(parentOrigin)});
+    window.parent.postMessage({ type: 'scholar-browser-meta', url: finalUrl, title: title }, origin);
   } catch (_) {}
-}, true);
+  document.addEventListener('click', function(e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    var href = a.getAttribute('href') || '';
+    if (!href || href.startsWith('#') || /^javascript:/i.test(href) || /^mailto:/i.test(href)) return;
+    e.preventDefault();
+    try {
+      var abs = new URL(href, finalUrl).toString();
+      var lowerPath = new URL(abs).pathname.toLowerCase();
+      var isDownloadAttr = a.hasAttribute('download');
+      var isDownloadExt = /\.(exe|msi|dll|appimage|deb|rpm|zip|tar|gz|tgz|7z|rar|pdf|docx?|pptx?|xlsx?|csv|rs|py|sh|qnt|ss)$/i.test(lowerPath);
+      if (isDownloadAttr || isDownloadExt) {
+        window.parent.postMessage({ type: 'scholar-browser-download', url: abs, filename: a.getAttribute('download') || '' }, origin);
+      } else {
+        window.parent.postMessage({ type: 'scholar-browser-navigate', url: abs }, origin);
+      }
+    } catch (_) {}
+  }, true);
+  document.addEventListener('submit', function(e) {
+    var form = e.target;
+    if (!form || !form.getAttribute) return;
+    var method = (form.getAttribute('method') || 'get').toLowerCase();
+    if (method !== 'get') return;
+    e.preventDefault();
+    try {
+      var action = form.getAttribute('action') || finalUrl;
+      var target = new URL(action, finalUrl);
+      var fd = new FormData(form);
+      fd.forEach(function(v, k) {
+        if (typeof v === 'string') target.searchParams.set(k, v);
+      });
+      window.parent.postMessage({ type: 'scholar-browser-navigate', url: target.toString() }, origin);
+    } catch (_) {}
+  }, true);
+})();
 </script>`;
 
     const injectedHtml = sanitized.match(/<head[^>]*>/i)
@@ -1647,16 +2057,35 @@ document.addEventListener('click', function(e) {
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Unable to load URL';
     res.status(400).setHeader('Content-Type', 'text/html; charset=utf-8').send(
-      `<!doctype html><html><body style="font-family:system-ui;padding:24px;background:#0f172a;color:#e2e8f0">
-        <h3>Cannot render webpage inside proxy</h3>
-        <p>${escapeHtml(msg)}</p>
-        <p style="opacity:0.75;font-size:13px">Try Reader Mode or click Open External in the Scholar Browser toolbar.</p>
+      `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;padding:36px 24px;background:#0f172a;color:#e2e8f0;display:flex;align-items:center;justify-content:center;min-height:80vh;margin:0">
+        <div style="max-width:460px;background:#1e293b;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:24px;box-shadow:0 20px 45px rgba(0,0,0,.35)">
+          <h3 style="margin:0 0 8px;font-size:18px;color:#f8fafc">Couldn't display this page directly</h3>
+          <p style="margin:0 0 12px;font-size:13px;line-height:1.5;color:#cbd5e1">${escapeHtml(msg)}</p>
+          <p style="margin:0;font-size:12px;color:#94a3b8">Switch to <strong>Reader View</strong> in the toolbar for a clean distraction-free layout, or click <strong>Open External</strong>.</p>
+        </div>
       </body></html>`,
     );
   }
 });
 
-// 13. Built-in Browser Clean Reader & Text Extractor (for Reader Mode + Save to Finder / Notes)
+// 13. Built-in Browser Structured Reader & Text Extractor (for Reader Mode + Save to Finder / Notes)
+type ReaderBlock =
+  | { kind: 'h1' | 'h2' | 'h3' | 'p' | 'quote' | 'code'; text: string }
+  | { kind: 'list'; items: string[] }
+  | { kind: 'image'; src: string; alt: string };
+
+function resolveSafeAssetUrl(raw: string, baseUrl: string): string | null {
+  try {
+    const abs = new URL(raw, baseUrl);
+    if (abs.protocol === 'http:' || abs.protocol === 'https:') {
+      return abs.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 app.post('/api/browser/extract', async (req, res) => {
   try {
     const { url } = req.body as { url?: string };
@@ -1667,40 +2096,243 @@ app.post('/api/browser/extract', async (req, res) => {
     const { upstream, finalUrl } = await fetchWithSafeRedirects(
       url.trim(),
       {
-        'User-Agent': 'Mozilla/5.0 (compatible; ScholarOSReader/1.0)',
+        'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
       },
-      8000,
+      9000,
     );
     const target = new URL(finalUrl);
     if (!upstream.ok) {
       res.status(502).json({ error: `Page returned HTTP ${upstream.status}` });
       return;
     }
-    const html = (await upstream.text()).slice(0, 1_500_000);
-    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const html = (await upstream.text()).slice(0, 1_800_000);
+    const titleMatch =
+      html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) ||
+      html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const descMatch =
+      html.match(/<meta[^>]+(?:property=["']og:description["']|name=["']description["'])[^>]+content=["']([^"']+)["']/i);
+    const siteMatch = html.match(/<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)["']/i);
+    const authorMatch = html.match(/<meta[^>]+name=["']author["'][^>]+content=["']([^"']+)["']/i);
+
     const title = titleMatch ? stripTags(titleMatch[1]) : target.hostname;
-    const bodyMatch = html.match(/<article[^>]*>([\s\S]*?)<\/article>/i) || html.match(/<main[^>]*>([\s\S]*?)<\/main>/i) || html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-    const rawSection = bodyMatch ? bodyMatch[1] : html;
-    const blocks = rawSection
+    const description = descMatch ? decodeHtmlEntities(descMatch[1]).trim() : '';
+    const siteName = siteMatch ? decodeHtmlEntities(siteMatch[1]).trim() : target.hostname.replace(/^www\./, '');
+    const byline = authorMatch ? decodeHtmlEntities(authorMatch[1]).trim() : '';
+
+    const bodyMatch =
+      html.match(/<article[^>]*>([\s\S]*?)<\/article>/i) ||
+      html.match(/<main[^>]*>([\s\S]*?)<\/main>/i) ||
+      html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+    const rawSection = (bodyMatch ? bodyMatch[1] : html)
       .replace(/<script[\s\S]*?<\/script>/gi, '')
       .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<svg[\s\S]*?<\/svg>/gi, '')
       .replace(/<nav[\s\S]*?<\/nav>/gi, '')
-      .replace(/<\/(p|h1|h2|h3|h4|li|tr|div)>/gi, '\n')
-      .replace(/<[^>]+>/g, ' ');
-    const cleaned = decodeHtmlEntities(blocks)
-      .split('\n')
-      .map((line) => line.replace(/\s+/g, ' ').trim())
-      .filter((line) => line.length > 24)
-      .slice(0, 90)
-      .join('\n\n');
+      .replace(/<footer[\s\S]*?<\/footer>/gi, '')
+      .replace(/<aside[\s\S]*?<\/aside>/gi, '')
+      .replace(/<!--[\s\S]*?-->/g, '');
+
+    const blocks: ReaderBlock[] = [];
+    const blockRegex = /<(h1|h2|h3|h4|p|blockquote|pre|ul|ol)\b[^>]*>([\s\S]*?)<\/\1>|<img\b[^>]*>/gi;
+    let match: RegExpExecArray | null;
+    while ((match = blockRegex.exec(rawSection)) !== null && blocks.length < 160) {
+      const fullTag = match[0];
+      const tag = match[1]?.toLowerCase();
+      if (!tag) {
+        const srcMatch = fullTag.match(/src=["']([^"']+)["']/i);
+        const altMatch = fullTag.match(/alt=["']([^"']*)["']/i);
+        if (srcMatch && !/data:|pixel|spacer|1x1|sprite|icon/i.test(srcMatch[1])) {
+          const safeSrc = resolveSafeAssetUrl(decodeHtmlEntities(srcMatch[1]), finalUrl);
+          if (safeSrc) {
+            blocks.push({ kind: 'image', src: safeSrc, alt: altMatch ? decodeHtmlEntities(altMatch[1]).trim() : '' });
+          }
+        }
+        continue;
+      }
+      const inner = match[2] || '';
+      if (tag === 'ul' || tag === 'ol') {
+        const items = Array.from(inner.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi))
+          .map((li) => stripTags(li[1]))
+          .filter((s) => s.length > 2)
+          .slice(0, 20);
+        if (items.length > 0) blocks.push({ kind: 'list', items });
+        continue;
+      }
+      const clean = tag === 'pre' ? decodeHtmlEntities(inner.replace(/<[^>]+>/g, '')).trim() : stripTags(inner);
+      if (!clean) continue;
+      if (tag === 'p' && clean.length < 18) continue;
+      if (tag === 'h1') blocks.push({ kind: 'h1', text: clean });
+      else if (tag === 'h2') blocks.push({ kind: 'h2', text: clean });
+      else if (tag === 'h3' || tag === 'h4') blocks.push({ kind: 'h3', text: clean });
+      else if (tag === 'blockquote') blocks.push({ kind: 'quote', text: clean });
+      else if (tag === 'pre') blocks.push({ kind: 'code', text: clean.slice(0, 4000) });
+      else blocks.push({ kind: 'p', text: clean });
+    }
+
+    const plainText = blocks
+      .map((b) => (b.kind === 'list' ? b.items.map((it) => `• ${it}`).join('\n') : b.kind === 'image' ? '' : b.text))
+      .filter(Boolean)
+      .join('\n\n')
+      .slice(0, 24_000);
+    const wordCount = plainText.trim() ? plainText.trim().split(/\s+/).length : 0;
+    const readingMinutes = Math.max(1, Math.round(wordCount / 220));
 
     res.json({
       url: finalUrl,
       title: title || target.hostname,
-      text: cleaned || stripTags(rawSection).slice(0, 6000),
+      description,
+      siteName,
+      byline,
+      wordCount,
+      readingMinutes,
+      blocks: blocks.slice(0, 120),
+      text: plainText || stripTags(rawSection).slice(0, 6000),
     });
   } catch (error) {
     handleApiError(res, error, 'Failed to extract webpage text');
+  }
+});
+
+// 13b. In-OS Download Capture Proxy (keeps browser/terminal downloads strictly inside Scholar OS)
+app.post('/api/browser/download', async (req, res) => {
+  try {
+    const { url, preferredFilename } = req.body as { url?: string; preferredFilename?: string };
+    if (!url?.trim()) {
+      res.status(400).json({ error: 'Download URL is required.' });
+      return;
+    }
+
+    const { upstream, finalUrl } = await fetchWithSafeRedirects(
+      url.trim(),
+      {
+        'User-Agent':
+          'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) ScholarOS/1.0 Chrome/126.0.0.0 Safari/537.36',
+      },
+      12000,
+    );
+
+    if (!upstream.ok) {
+      res.status(502).json({ error: `Remote server returned HTTP ${upstream.status}` });
+      return;
+    }
+
+    const contentLengthHeader = Number(upstream.headers.get('content-length') || '0');
+    const maxBytes = 6 * 1024 * 1024; // 6 MB cap keeps IndexedDB fast & responsive
+    if (contentLengthHeader > maxBytes) {
+      res.status(413).json({
+        error: `File is ${(contentLengthHeader / (1024 * 1024)).toFixed(1)} MB (in-OS vault limit is 6 MB).`,
+      });
+      return;
+    }
+
+    const arrayBuf = await upstream.arrayBuffer();
+    if (arrayBuf.byteLength > maxBytes) {
+      res.status(413).json({
+        error: `File exceeds the 6 MB in-OS download vault limit (${(arrayBuf.byteLength / (1024 * 1024)).toFixed(1)} MB).`,
+      });
+      return;
+    }
+
+    const buffer = Buffer.from(arrayBuf);
+    const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+
+    // Derive clean filename from Content-Disposition, preferredFilename, or URL
+    let derivedName = (preferredFilename || '').trim();
+    const disp = upstream.headers.get('content-disposition') || '';
+    const dispMatch = disp.match(/filename\*?=(?:UTF-8'')?["']?([^"';\r\n]+)["']?/i);
+    if (!derivedName && dispMatch?.[1]) {
+      try {
+        derivedName = decodeURIComponent(dispMatch[1].trim());
+      } catch {
+        derivedName = dispMatch[1].trim();
+      }
+    }
+    if (!derivedName) {
+      try {
+        derivedName = decodeURIComponent(new URL(finalUrl).pathname.split('/').pop() || '');
+      } catch {
+        derivedName = 'download.bin';
+      }
+    }
+    const safeName =
+      derivedName
+        .replace(/[/\\:*?"<>|\u0000-\u001f]/g, '_')
+        .replace(/\s+/g, '_')
+        .replace(/^\.+/, '')
+        .slice(0, 96) || `download_${Date.now()}.bin`;
+
+    const mimeType = (upstream.headers.get('content-type') || 'application/octet-stream')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+
+    const isTextLike =
+      mimeType.startsWith('text/') ||
+      /json|javascript|xml|x-sh|x-python|toml|yaml/.test(mimeType) ||
+      /\.(txt|md|rs|py|js|ts|tsx|jsx|json|toml|yaml|yml|html|htm|css|csv|sh|ss|qnt|c|cpp|h|go|java|sql|pseudo)$/i.test(
+        safeName,
+      );
+
+    // Check for Windows PE32/PE32+ executable signature (MZ) without executing
+    const isExeHeader = buffer.length >= 64 && buffer[0] === 0x4d && buffer[1] === 0x5a;
+    let peHeader: {
+      isValidPe: boolean;
+      format: string;
+      architecture: string;
+      subsystem: string;
+      sections: string[];
+    } | null = null;
+
+    if (isExeHeader) {
+      const peOff = buffer.readUInt32LE(0x3c);
+      if (peOff + 24 <= buffer.length && buffer.toString('ascii', peOff, peOff + 4) === 'PE\0\0') {
+        const machine = buffer.readUInt16LE(peOff + 4);
+        const numSec = buffer.readUInt16LE(peOff + 6);
+        const optSize = buffer.readUInt16LE(peOff + 20);
+        const optOff = peOff + 24;
+        const optMagic = optOff + 2 <= buffer.length ? buffer.readUInt16LE(optOff) : 0;
+        const subRaw = optOff + 70 <= buffer.length ? buffer.readUInt16LE(optOff + 68) : 0;
+        const sections: string[] = [];
+        const secBase = optOff + optSize;
+        for (let i = 0; i < Math.min(numSec, 16); i++) {
+          const entry = secBase + i * 40;
+          if (entry + 8 > buffer.length) break;
+          const nm = buffer.toString('ascii', entry, entry + 8).replace(/\0+$/g, '').trim();
+          if (nm) sections.push(nm);
+        }
+        peHeader = {
+          isValidPe: true,
+          format: optMagic === 0x10b ? 'PE32 (32-bit Windows)' : optMagic === 0x20b ? 'PE32+ (64-bit Windows)' : 'PE',
+          architecture:
+            machine === 0x014c
+              ? 'x86 (i386)'
+              : machine === 0x8664
+              ? 'x86-64 (AMD64)'
+              : machine === 0xaa64
+              ? 'ARM64 (AArch64)'
+              : `0x${machine.toString(16)}`,
+          subsystem: subRaw === 2 ? 'Windows GUI' : subRaw === 3 ? 'Windows Console (CLI)' : 'Other',
+          sections,
+        };
+      }
+    }
+
+    res.json({
+      url: finalUrl,
+      filename: safeName,
+      mimeType,
+      sizeBytes: buffer.byteLength,
+      sha256,
+      isText: isTextLike && !isExeHeader,
+      textContent: isTextLike && !isExeHeader ? buffer.toString('utf8').slice(0, 250_000) : null,
+      // Store compact base64 for small binaries (<= 1.5 MB) so IndexedDB stays fast and inspectable offline
+      base64: !isTextLike && buffer.byteLength <= 1_500_000 ? buffer.toString('base64') : null,
+      peHeader,
+    });
+  } catch (error) {
+    handleApiError(res, error, 'Failed to download file into Scholar OS');
   }
 });
 

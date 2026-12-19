@@ -547,6 +547,11 @@ async function loadVisionModel(
         const reason = err instanceof Error ? err.message : String(err);
         const tag = `${localOnly ? 'cache' : attempt.device.toUpperCase()}/${attempt.label}`;
         attemptErrors.push(`${tag}: ${reason}`);
+        if (!localOnly && /unauthorized|401|gated|repository not found|404/i.test(reason)) {
+          throw new Error(
+            `${preset.label} is unavailable on Hugging Face (${reason}). Switch to "Florence-2 Base (OCR)" or use Cloud API (Gemini).`,
+          );
+        }
       }
     }
   }

@@ -87,17 +87,19 @@ export function BitmapSvgText({
     const rects = svgRef.current.querySelectorAll('rect');
     const tl = gsap.timeline();
     tl.to(rects, {
-      x: () => (Math.random() > 0.5 ? 5 : -5),
-      y: () => (Math.random() > 0.5 ? 4 : -4),
-      duration: 0.05,
-      stagger: { amount: 0.07, from: 'random' },
-      ease: 'steps(1)',
+      x: () => (Math.random() > 0.5 ? 4 : -4),
+      y: () => (Math.random() > 0.5 ? 3 : -3),
+      duration: 0.08,
+      stagger: { amount: 0.08, from: 'random' },
+      ease: 'power2.out',
+      force3D: true,
     }).to(rects, {
       x: 0,
       y: 0,
-      duration: 0.07,
-      stagger: { amount: 0.07, from: 'start' },
-      ease: 'steps(1)',
+      duration: 0.14,
+      stagger: { amount: 0.08, from: 'start' },
+      ease: 'power3.out',
+      force3D: true,
     });
   };
 
@@ -142,9 +144,10 @@ export function ServicePixelArt({
       {
         opacity: 1,
         scale: 1,
-        duration: 0.24,
+        duration: 0.28,
         stagger: { amount: 0.16, from: 'center' },
-        ease: 'steps(3)',
+        ease: 'power2.out',
+        force3D: true,
       },
     );
   };

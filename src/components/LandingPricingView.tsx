@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
 import {
   buildWhatsAppUrl,
   DEFAULT_WHATSAPP_INTL_DISPLAY,
@@ -12,6 +13,7 @@ import {
 import {
   LandingMotionProvider,
   useGsapLandingChoreography,
+  useGsapRevealKey,
   useLandingMotion,
 } from './landing/LandingMotionContext';
 import {
@@ -25,6 +27,7 @@ import {
   FloatingSectionControls,
   LocalAiRuntimeVisualizer,
   MotionTickerStrip,
+  PixelKineticBackdrop,
   PixelSignalEqualizer,
   ScrollProgressBar,
   SystemArchitectureGraphic,
@@ -74,28 +77,131 @@ type UnlockTab = 'key' | 'patreon';
 const FOOTER_STAIRCASE_COLORS = [TOKENS.rust, TOKENS.blue, TOKENS.pink, TOKENS.green] as const;
 
 function FooterPixelStaircase() {
+  const { motionOn } = useLandingMotion();
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const cols = 48;
   const rows = 5;
-  const rects: React.ReactNode[] = [];
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const colGroups = svg.querySelectorAll<SVGGElement>('[data-stair-col]');
+    if (!motionOn) {
+      gsap.killTweensOf(colGroups);
+      gsap.set(colGroups, { clearProps: 'transform' });
+      return;
+    }
+
+    const tw = gsap.to(colGroups, {
+      y: -4,
+      duration: 1.15,
+      ease: 'sine.inOut',
+      yoyo: true,
+      repeat: -1,
+      force3D: true,
+      stagger: {
+        each: 0.035,
+        from: 'edges',
+      },
+    });
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) tw.play();
+        else tw.pause();
+      },
+      { threshold: 0.05 },
+    );
+    io.observe(svg);
+    return () => {
+      io.disconnect();
+      tw.kill();
+    };
+  }, [motionOn]);
+
+  const colNodes: React.ReactNode[] = [];
   for (let c = 0; c < cols; c++) {
     const height = ((c * 3 + Math.floor(c / 6)) % rows) + 1;
     const color = FOOTER_STAIRCASE_COLORS[Math.floor(c / 3) % FOOTER_STAIRCASE_COLORS.length];
+    const rects: React.ReactNode[] = [];
     for (let r = rows - height; r < rows; r++) {
       rects.push(
         <rect key={`${c}-${r}`} x={c * 10} y={r * 10} width="10" height="10" fill={color} />,
       );
     }
+    colNodes.push(
+      <g key={`col-${c}`} data-stair-col>
+        {rects}
+      </g>,
+    );
   }
   return (
     <svg
+      ref={svgRef}
       viewBox={`0 0 ${cols * 10} ${rows * 10}`}
       preserveAspectRatio="none"
-      className="w-full h-10 sm:h-14 block pixel-crisp"
+      className="w-full h-10 sm:h-14 block pixel-crisp overflow-visible"
       shapeRendering="crispEdges"
       aria-hidden="true"
     >
-      {rects}
+      {colNodes}
     </svg>
+  );
+}
+
+function FaqAccordionItem({
+  question,
+  answer,
+  isOpen,
+  onToggle,
+}: {
+  question: string;
+  answer: string;
+  isOpen: boolean;
+  onToggle: () => void;
+}) {
+  const { motionOn } = useLandingMotion();
+  const iconRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    const icon = iconRef.current;
+    if (!icon) return;
+    if (!motionOn) {
+      gsap.set(icon, { rotation: isOpen ? 180 : 0 });
+      return;
+    }
+    gsap.to(icon, { rotation: isOpen ? 180 : 0, duration: 0.25, ease: 'power3.out' });
+  }, [isOpen, motionOn]);
+
+  return (
+    <div data-gsap-stagger>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isOpen}
+        className="w-full py-5 text-left flex items-center justify-between gap-4 cursor-pointer group"
+      >
+        <span className="text-base font-semibold text-[var(--ink)] group-hover:text-[var(--rust-text)] transition-colors">
+          {question}
+        </span>
+        <span
+          ref={iconRef}
+          className="shrink-0 w-7 h-7 border border-[var(--ink)] inline-flex items-center justify-center bg-[var(--paper)]"
+        >
+          <PixelIcon name={isOpen ? 'minus' : 'plus'} size={12} />
+        </span>
+      </button>
+      <div
+        className={`grid overflow-hidden ${
+          motionOn ? 'transition-[grid-template-rows,opacity] duration-300 ease-out' : ''
+        } ${isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="pb-5 pr-10 text-sm text-[var(--ink)]/85 leading-relaxed">
+            {answer}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -114,6 +220,10 @@ function LandingContent({
   const { motionOn, toggleMotion, scrollRef, scrollToSection, scrollToTop } = useLandingMotion();
   const contentRef = useRef<HTMLDivElement | null>(null);
   const keyInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
+  const spotlightBodyRef = useRef<HTMLDivElement | null>(null);
+  const pillarPreviewRef = useRef<HTMLDivElement | null>(null);
+  const unlockBodyRef = useRef<HTMLDivElement | null>(null);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [heroIdx, setHeroIdx] = useState(0);
@@ -123,6 +233,22 @@ function LandingContent({
   const [unlockTab, setUnlockTab] = useState<UnlockTab>('key');
   const [licenseKeyInput, setLicenseKeyInput] = useState('');
   const [copiedDevice, setCopiedDevice] = useState(false);
+
+  useGsapRevealKey(spotlightBodyRef, spotlightMode);
+  useGsapRevealKey(pillarPreviewRef, activePillar);
+  useGsapRevealKey(unlockBodyRef, unlockTab);
+
+  useEffect(() => {
+    if (!menuOpen || !mobileDrawerRef.current || !motionOn) return;
+    const tw = gsap.fromTo(
+      mobileDrawerRef.current,
+      { opacity: 0, y: -12 },
+      { opacity: 1, y: 0, duration: 0.24, ease: 'power2.out', clearProps: 'transform,opacity' },
+    );
+    return () => {
+      tw.kill();
+    };
+  }, [menuOpen, motionOn]);
 
   const isUnlocked = licenseStatus === 'unlocked' && Boolean(license);
   const patreonUrl = getConfiguredPatreonUrl();
@@ -197,7 +323,7 @@ function LandingContent({
       {/* Sticky 3-Zone Neo-Swiss Header */}
       <header
         data-surface="sodium"
-        className="sticky top-0 z-40 border-b border-[var(--ink)] bg-[var(--sodium)]/95 backdrop-blur-sm"
+        className="sticky top-0 z-40 border-b border-[var(--ink)] bg-[var(--sodium)]"
       >
         <div className="swiss-container h-16 flex items-center justify-between gap-2 sm:gap-4">
           <button
@@ -264,7 +390,10 @@ function LandingContent({
 
         {/* Mobile Drawer */}
         {menuOpen && (
-          <div className="lg:hidden border-t border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)] px-6 py-6 space-y-4">
+          <div
+            ref={mobileDrawerRef}
+            className="lg:hidden border-t border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)] px-6 py-6 space-y-4"
+          >
             <div className="flex flex-col divide-y divide-white/20">
               {NAV_LINKS.map((item) => (
                 <button
@@ -319,11 +448,16 @@ function LandingContent({
         <section
           id="hero"
           data-surface="sodium"
-          className="relative bg-[var(--sodium)] text-[var(--ink)] border-b border-[var(--ink)]"
+          data-pager="01 Overview"
+          className="relative overflow-hidden bg-[var(--sodium)] text-[var(--ink)] border-b border-[var(--ink)]"
         >
-          <div className="swiss-container pt-6 pb-12 lg:pt-8 lg:pb-16 space-y-6 lg:space-y-8">
+          <PixelKineticBackdrop variant="hero" />
+          <div className="swiss-container relative pt-6 pb-12 lg:pt-8 lg:pb-16 space-y-6 lg:space-y-8">
             {/* Editorial Metadata Strip */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pb-4 border-b border-[var(--ink)] text-xs font-mono-tech">
+            <div
+              data-gsap-hero-item
+              className="grid grid-cols-1 sm:grid-cols-3 gap-3 pb-4 border-b border-[var(--ink)] text-xs font-mono-tech"
+            >
               <div>
                 <p className="font-semibold text-[var(--ink)]">SCHOLAR OS</p>
                 <p className="text-[var(--ink)]/80">Made by Muhammad Aaliyan Adnan</p>
@@ -339,36 +473,48 @@ function LandingContent({
             </div>
 
             {/* Generative Interactive Pixel Wordmark */}
-            <HeroPixelCanvas
-              activeIdx={heroIdx}
-              onSelectCycle={(nextIdx) => {
-                setHeroIdx(nextIdx);
-                const item = HERO_CYCLE[nextIdx];
-                if (item) setActivePillar(item.id);
-              }}
-            />
+            <div data-gsap-hero-item data-gsap-parallax="18">
+              <HeroPixelCanvas
+                activeIdx={heroIdx}
+                onSelectCycle={(nextIdx) => {
+                  setHeroIdx(nextIdx);
+                  const item = HERO_CYCLE[nextIdx];
+                  if (item) setActivePillar(item.id);
+                }}
+              />
+            </div>
 
             {/* Main Headline + Spotlight Card */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end pt-2">
               <div className="lg:col-span-7 space-y-4">
-                <p className="font-mono-tech text-xs font-semibold tracking-wide text-[var(--rust-text)]">
+                <p
+                  data-gsap-hero-item
+                  className="font-mono-tech text-xs font-semibold tracking-wide text-[var(--rust-text)]"
+                >
                   GEMINI HYDROGEN · CLAUDE · CHATGPT · + OFFLINE LOCAL AI
                 </p>
-                <h1 className="t-h1 font-semibold tracking-tight text-[var(--ink)]">
+                <h1
+                  data-gsap-hero-item
+                  className="t-h1 font-semibold tracking-tight text-[var(--ink)]"
+                >
                   One calm, offline study OS built for every board on Earth.
                 </h1>
-                <p className="t-lead text-[var(--ink)]/90 max-w-2xl">
+                <p
+                  data-gsap-hero-item
+                  className="t-lead text-[var(--ink)]/90 max-w-2xl"
+                >
                   103 indexed global boards, 10,000+ universities, 35 degree programs, plus any custom
                   curriculum — powered by Gemini Hydrogen, Claude, ChatGPT, and real on-device AI,
                   plus Scholar Code, 2D/3D STEM labs, and a universal offline file viewer.
                 </p>
 
-                <div className="flex flex-wrap items-center gap-3 pt-1">
+                <div data-gsap-hero-item className="flex flex-wrap items-center gap-3 pt-1">
                   {patreonUrl ? (
                     <a
                       href={patreonUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      data-gsap-magnetic
                       className="btn-swiss text-sm font-semibold"
                     >
                       <span>Unlock on Patreon · $5/mo</span>
@@ -378,6 +524,7 @@ function LandingContent({
                     <button
                       type="button"
                       onClick={() => handleJumpToUnlock(false)}
+                      data-gsap-magnetic
                       className="btn-swiss text-sm font-semibold"
                     >
                       <span>Unlock on Patreon · $5/mo</span>
@@ -390,6 +537,7 @@ function LandingContent({
                     target="_blank"
                     rel="noopener noreferrer"
                     data-testid="hero-whatsapp-buy-link"
+                    data-gsap-magnetic
                     className="btn-swiss text-sm font-semibold !bg-[#15803d] !text-white !border-[var(--ink)] hover:!bg-[#166534]"
                   >
                     <span>Buy via WhatsApp</span>
@@ -400,6 +548,7 @@ function LandingContent({
                     <button
                       type="button"
                       onClick={onReturnToOs}
+                      data-gsap-magnetic
                       className="btn-swiss-outline text-sm font-semibold"
                     >
                       <span>Return to Scholar OS</span>
@@ -409,6 +558,7 @@ function LandingContent({
                     <button
                       type="button"
                       onClick={() => handleJumpToUnlock(true)}
+                      data-gsap-magnetic
                       className="btn-swiss-outline text-sm font-semibold"
                     >
                       <span>Enter License Key</span>
@@ -419,7 +569,10 @@ function LandingContent({
               </div>
 
               {/* 3-Mode Interactive Spotlight Card */}
-              <div className="lg:col-span-5 border border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)]">
+              <div
+                data-gsap-hero-item
+                className="lg:col-span-5 border border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)]"
+              >
                 <div className="grid grid-cols-3 border-b border-[var(--ink)] text-xs font-mono-tech">
                   {(
                     [
@@ -433,7 +586,7 @@ function LandingContent({
                       type="button"
                       onClick={() => setSpotlightMode(tab.id)}
                       aria-pressed={spotlightMode === tab.id}
-                      className={`px-2 py-2.5 font-semibold text-center cursor-pointer ${
+                      className={`px-2 py-2.5 font-semibold text-center cursor-pointer transition-colors ${
                         idx < 2 ? 'border-r border-[var(--ink)]' : ''
                       } ${
                         spotlightMode === tab.id
@@ -446,7 +599,10 @@ function LandingContent({
                   ))}
                 </div>
 
-                <div className="p-5 space-y-3 min-h-[188px] flex flex-col justify-between">
+                <div
+                  ref={spotlightBodyRef}
+                  className="p-5 space-y-3 min-h-[188px] flex flex-col justify-between"
+                >
                   {spotlightMode === 'patreon' && (
                     <>
                       <div className="space-y-2">
@@ -522,6 +678,43 @@ function LandingContent({
                 </div>
               </div>
             </div>
+
+            {/* Compact Animated Coverage Strip */}
+            <div
+              data-gsap-stagger-group
+              className="grid grid-cols-2 md:grid-cols-4 border border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)]"
+            >
+              {[
+                { count: '103', suffix: '', prefix: '', label: 'Indexed Global Boards' },
+                { count: '10000', suffix: '+', prefix: '', label: 'World Universities' },
+                { count: '35', suffix: '', prefix: '', label: 'Degree Programs' },
+                { count: '5', suffix: '/mo', prefix: '$', label: '1-Device Full Pass' },
+              ].map((stat, idx) => (
+                <div
+                  key={stat.label}
+                  data-gsap-stagger
+                  className={`p-3.5 sm:p-4 ${
+                    idx < 3 ? 'md:border-r border-[var(--ink)]' : ''
+                  } ${idx % 2 === 0 ? 'border-r md:border-r border-[var(--ink)]' : ''} ${
+                    idx < 2 ? 'border-b md:border-b-0 border-[var(--ink)]' : ''
+                  }`}
+                >
+                  <p
+                    className="font-mono-tech text-2xl sm:text-3xl font-bold leading-none text-[var(--rust-text)] tnum"
+                    data-gsap-count={stat.count}
+                    data-gsap-suffix={stat.suffix}
+                    data-gsap-prefix={stat.prefix}
+                  >
+                    {stat.prefix}
+                    {Number(stat.count).toLocaleString()}
+                    {stat.suffix}
+                  </p>
+                  <p className="font-mono-tech text-[11px] text-[var(--ink)]/80 mt-1.5 uppercase">
+                    {stat.label}
+                  </p>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
 
@@ -532,10 +725,11 @@ function LandingContent({
         <section
           id="workspace"
           data-surface="ink"
+          data-pager="02 Workspace"
           className="bg-[var(--ink)] text-[var(--paper)] sec-pad border-b border-white/20"
         >
           <div className="swiss-container space-y-10">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/20 pb-6">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 relative">
               <div className="space-y-2 max-w-2xl">
                 <p className="font-mono-tech text-xs text-[var(--sodium)] font-semibold">
                   01 / INSIDE SCHOLAR OS
@@ -544,10 +738,11 @@ function LandingContent({
                   Five focused apps engineered for lag-free offline study.
                 </h2>
               </div>
-              <p className="t-small text-white/75 max-w-md">
+              <p className="t-small text-white/75 max-w-md" data-gsap-slide-right>
                 Select any pillar below to preview its interactive workflow. Full access unlocks
-                once your Patreon license is verified on this device.
+                once your Patreon or WhatsApp license is verified on this device.
               </p>
+              <div data-gsap-rule className="absolute bottom-0 left-0 right-0 h-px bg-white/20" />
             </div>
 
             <div
@@ -604,29 +799,36 @@ function LandingContent({
               })}
             </div>
 
-            <div className="border border-white/25 bg-[var(--paper)] text-[var(--ink)] p-5 md:p-7 space-y-5">
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-[var(--ink)] pb-4">
-                <div>
-                  <p className="font-mono-tech text-xs font-semibold text-[var(--rust-text)]">
-                    PREVIEW · {currentPillarObj.num} {currentPillarObj.name.toUpperCase()}
+            <div
+              data-gsap-clip
+              className="border border-white/25 bg-[var(--paper)] text-[var(--ink)] p-5 md:p-7 space-y-5"
+            >
+              <div ref={pillarPreviewRef} className="space-y-5">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-[var(--ink)] pb-4">
+                  <div>
+                    <p className="font-mono-tech text-xs font-semibold text-[var(--rust-text)]">
+                      PREVIEW · {currentPillarObj.num} {currentPillarObj.name.toUpperCase()}
+                    </p>
+                    <h3 className="text-xl font-semibold mt-1">{currentPillarObj.heroTitle}</h3>
+                  </div>
+                  <p className="text-xs text-[var(--ink)]/80 max-w-md">
+                    {currentPillarObj.labSubtitle}
                   </p>
-                  <h3 className="text-xl font-semibold mt-1">{currentPillarObj.heroTitle}</h3>
                 </div>
-                <p className="text-xs text-[var(--ink)]/80 max-w-md">
-                  {currentPillarObj.labSubtitle}
-                </p>
-              </div>
 
-              {activePillar === 'local-ai' && (
-                <LocalAiRuntimeVisualizer onLaunch={isUnlocked ? onReturnToOs : undefined} />
-              )}
-              {activePillar === 'scholar-code' && <ScholarScriptStepper />}
-              {activePillar === 'labs-2d3d' && <LabWaveformSimulator />}
-              {activePillar === 'finder' && <FinderFormatMatrix />}
-              {activePillar === 'app-store' && <StudyWorkflowReplay />}
+                {activePillar === 'local-ai' && (
+                  <LocalAiRuntimeVisualizer onLaunch={isUnlocked ? onReturnToOs : undefined} />
+                )}
+                {activePillar === 'scholar-code' && <ScholarScriptStepper />}
+                {activePillar === 'labs-2d3d' && <LabWaveformSimulator />}
+                {activePillar === 'finder' && <FinderFormatMatrix />}
+                {activePillar === 'app-store' && <StudyWorkflowReplay />}
+              </div>
             </div>
 
-            <PixelSignalEqualizer />
+            <div data-gsap-pop>
+              <PixelSignalEqualizer />
+            </div>
           </div>
         </section>
 
@@ -634,11 +836,12 @@ function LandingContent({
         <section
           id="local-ai"
           data-surface="paper"
+          data-pager="03 Local AI"
           className="bg-[var(--paper)] text-[var(--ink)] sec-pad border-b border-[var(--ink)]"
         >
           <div className="swiss-container space-y-10">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              <div className="lg:col-span-5 space-y-4">
+              <div className="lg:col-span-5 space-y-4" data-gsap-slide-left>
                 <p className="font-mono-tech text-xs font-semibold text-[var(--rust-text)]">
                   02 / MULTI-MODEL &amp; ON-DEVICE AI
                 </p>
@@ -692,10 +895,12 @@ function LandingContent({
         <section
           id="boards"
           data-surface="sodium"
-          className="bg-[var(--sodium)] text-[var(--ink)] sec-pad border-b border-[var(--ink)]"
+          data-pager="04 All Boards"
+          className="relative overflow-hidden bg-[var(--sodium)] text-[var(--ink)] sec-pad border-b border-[var(--ink)]"
         >
-          <div className="swiss-container space-y-10">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[var(--ink)] pb-6">
+          <PixelKineticBackdrop variant="boards" />
+          <div className="swiss-container relative space-y-10">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 relative">
               <div className="space-y-2 max-w-2xl">
                 <p className="font-mono-tech text-xs font-semibold text-[var(--rust-text)]">
                   03 / ALL BOARDS &amp; HIGHER EDUCATION
@@ -704,17 +909,20 @@ function LandingContent({
                   Not locked to one syllabus. Built for every student worldwide.
                 </h2>
               </div>
-              <p className="t-small text-[var(--ink)]/85 max-w-md">
-                Click any region poster to inspect coverage, or search the live 191-entry catalog of
-                education boards, universities, and degree programs below.
+              <p className="t-small text-[var(--ink)]/85 max-w-md" data-gsap-slide-right>
+                Click any region poster to inspect coverage, or search the live catalog of education
+                boards, 10,000+ universities, and degree programs below.
               </p>
+              <div data-gsap-rule className="absolute bottom-0 left-0 right-0 h-px bg-[var(--ink)]" />
             </div>
 
-            <AllBoardsPosterWall
-              onOpenAuth={handleBoardCta}
-              ctaLabel={isUnlocked ? 'Choose my board on Sign Up' : 'Unlock to choose your board'}
-              emptyCtaLabel={isUnlocked ? 'Enter custom board on Sign Up' : 'Unlock to enter custom board'}
-            />
+            <div data-gsap-clip>
+              <AllBoardsPosterWall
+                onOpenAuth={handleBoardCta}
+                ctaLabel={isUnlocked ? 'Choose my board on Sign Up' : 'Unlock to choose your board'}
+                emptyCtaLabel={isUnlocked ? 'Enter custom board on Sign Up' : 'Unlock to enter custom board'}
+              />
+            </div>
           </div>
         </section>
 
@@ -722,16 +930,18 @@ function LandingContent({
         <section
           id="how-it-works"
           data-surface="ink"
+          data-pager="05 How It Works"
           className="bg-[var(--ink)] text-[var(--paper)] sec-pad border-b border-white/20"
         >
           <div className="swiss-container space-y-10">
-            <div className="space-y-2 max-w-2xl border-b border-white/20 pb-6">
+            <div className="space-y-2 max-w-2xl pb-6 relative">
               <p className="font-mono-tech text-xs text-[var(--sodium)] font-semibold">
                 04 / ARCHITECTURE &amp; WORKFLOW
               </p>
               <h2 className="t-h2 font-semibold" data-gsap-kinetic>
                 Activate once on your device. Study offline every day after.
               </h2>
+              <div data-gsap-rule className="absolute bottom-0 left-0 right-0 h-px bg-white/20" />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-white/25" data-gsap-stagger-group>
@@ -744,7 +954,8 @@ function LandingContent({
                   }`}
                 >
                   <div className="space-y-2">
-                    <p className="font-mono-tech text-xs text-[var(--sodium)] font-semibold">
+                    <div data-gsap-rule className="h-0.5 w-10 bg-[var(--sodium)]" />
+                    <p className="font-mono-tech text-xs text-[var(--sodium)] font-semibold pt-1">
                       {st.num}
                     </p>
                     <h3 className="text-lg font-semibold leading-snug">{st.title}</h3>
@@ -764,7 +975,9 @@ function LandingContent({
               ))}
             </div>
 
-            <SystemArchitectureGraphic />
+            <div data-gsap-clip>
+              <SystemArchitectureGraphic />
+            </div>
           </div>
         </section>
 
@@ -772,10 +985,11 @@ function LandingContent({
         <section
           id="faq"
           data-surface="paper"
+          data-pager="06 FAQ"
           className="bg-[var(--paper)] text-[var(--ink)] sec-pad border-b border-[var(--ink)]"
         >
           <div className="swiss-container grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            <div className="lg:col-span-4 space-y-3">
+            <div className="lg:col-span-4 space-y-3" data-gsap-slide-left>
               <p className="font-mono-tech text-xs font-semibold text-[var(--rust-text)]">
                 05 / QUESTIONS
               </p>
@@ -788,30 +1002,19 @@ function LandingContent({
               </p>
             </div>
 
-            <div className="lg:col-span-8 border-t border-b border-[var(--ink)] divide-y divide-[var(--ink)]">
-              {FAQS.map((item, idx) => {
-                const isOpen = openFaqIdx === idx;
-                return (
-                  <div key={item.q}>
-                    <button
-                      type="button"
-                      onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
-                      aria-expanded={isOpen}
-                      className="w-full py-5 text-left flex items-center justify-between gap-4 cursor-pointer"
-                    >
-                      <span className="text-base font-semibold text-[var(--ink)]">{item.q}</span>
-                      <span className="shrink-0 w-7 h-7 border border-[var(--ink)] inline-flex items-center justify-center bg-[var(--paper)]">
-                        <PixelIcon name={isOpen ? 'minus' : 'plus'} size={12} />
-                      </span>
-                    </button>
-                    {isOpen && (
-                      <div className="pb-5 pr-10 text-sm text-[var(--ink)]/85 leading-relaxed">
-                        {item.a}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+            <div
+              data-gsap-stagger-group
+              className="lg:col-span-8 border-t border-b border-[var(--ink)] divide-y divide-[var(--ink)]"
+            >
+              {FAQS.map((item, idx) => (
+                <FaqAccordionItem
+                  key={item.q}
+                  question={item.q}
+                  answer={item.a}
+                  isOpen={openFaqIdx === idx}
+                  onToggle={() => setOpenFaqIdx(openFaqIdx === idx ? null : idx)}
+                />
+              ))}
             </div>
           </div>
         </section>
@@ -820,14 +1023,16 @@ function LandingContent({
         <section
           id="unlock"
           data-surface="sodium"
-          className="bg-[var(--sodium)] text-[var(--ink)] py-14 lg:py-16 border-b border-[var(--ink)]"
+          data-pager="07 Unlock"
+          className="relative overflow-hidden bg-[var(--sodium)] text-[var(--ink)] py-14 lg:py-16 border-b border-[var(--ink)]"
         >
-          <div className="swiss-container space-y-8">
-            <div className="space-y-2 max-w-2xl border-b border-[var(--ink)] pb-5">
+          <PixelKineticBackdrop variant="unlock" />
+          <div className="swiss-container relative space-y-8">
+            <div className="space-y-2 max-w-2xl pb-5 relative">
               <p className="font-mono-tech text-xs font-semibold text-[var(--rust-text)]">
                 06 / LICENSE ACCESS &amp; DEVICE ACTIVATION
               </p>
-              <h2 className="t-h2 font-semibold">
+              <h2 className="t-h2 font-semibold" data-gsap-kinetic>
                 Unlock Scholar OS for $5 / month.
               </h2>
               <p className="t-body text-[var(--ink)]/85">
@@ -835,11 +1040,15 @@ function LandingContent({
                 for this device. Subscribe on Patreon or buy a license key directly on WhatsApp — no
                 free bypasses.
               </p>
+              <div data-gsap-rule className="absolute bottom-0 left-0 right-0 h-px bg-[var(--ink)]" />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
               {/* Left Panel: Patreon Membership */}
-              <div className="lg:col-span-6 border-2 border-[var(--ink)] bg-[var(--paper)] p-6 md:p-8 flex flex-col justify-between gap-6">
+              <div
+                data-gsap-slide-left
+                className="lg:col-span-6 border-2 border-[var(--ink)] bg-[var(--paper)] p-6 md:p-8 flex flex-col justify-between gap-6"
+              >
                 <div className="space-y-5">
                   <div className="flex items-start justify-between gap-4 border-b border-[var(--ink)] pb-4">
                     <div>
@@ -914,7 +1123,10 @@ function LandingContent({
               </div>
 
               {/* Right Panel: 1-Device Activation Gate */}
-              <div className="lg:col-span-6 border-2 border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)] p-6 md:p-8 flex flex-col justify-between gap-6">
+              <div
+                data-gsap-slide-right
+                className="lg:col-span-6 border-2 border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)] p-6 md:p-8 flex flex-col justify-between gap-6"
+              >
                 <div className="space-y-5">
                   <div className="border-b border-white/25 pb-4 space-y-2">
                     <p className="font-mono-tech text-xs font-semibold text-[var(--sodium)]">
@@ -1023,6 +1235,7 @@ function LandingContent({
                         </button>
                       </div>
 
+                      <div ref={unlockBodyRef}>
                       {unlockTab === 'key' ? (
                         <form onSubmit={(e) => void handleKeySubmit(e)} className="space-y-3">
                           <div className="space-y-1.5">
@@ -1078,6 +1291,7 @@ function LandingContent({
                           )}
                         </div>
                       )}
+                      </div>
 
                       {!licenseApiUrl && (
                         <div className="border border-white/25 bg-white/5 p-3 font-mono-tech text-[11px] text-white/80 leading-relaxed">
@@ -1111,6 +1325,7 @@ function LandingContent({
             {/* Invest & Partnerships Callout */}
             <div
               data-testid="invest-callout"
+              data-gsap-pop
               className="border-2 border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4"
             >
               <div className="space-y-1 max-w-2xl">
@@ -1133,6 +1348,7 @@ function LandingContent({
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="whatsapp-invest-link"
+                data-gsap-magnetic
                 className="btn-swiss shrink-0 justify-center text-sm font-semibold px-5 py-3"
               >
                 <span>Invest · WhatsApp</span>
@@ -1144,14 +1360,17 @@ function LandingContent({
       </main>
 
       {/* FOOTER (INK) */}
-      <footer data-surface="ink" className="bg-[var(--ink)] text-[var(--paper)] pt-14">
+      <footer data-surface="ink" className="bg-[var(--ink)] text-[var(--paper)] pt-14 overflow-hidden">
         <div className="swiss-container space-y-12 pb-10">
-          <div className="w-full overflow-hidden">
+          <div className="w-full overflow-hidden" data-gsap-parallax="16">
             <BitmapSvgText text="SCHOLAR OS" cellH={10} fill={TOKENS.sodium} bold fluid />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 border-t border-white/20 pt-8 text-xs">
-            <div className="md:col-span-5 space-y-2">
+          <div
+            data-gsap-stagger-group
+            className="grid grid-cols-1 md:grid-cols-12 gap-8 border-t border-white/20 pt-8 text-xs"
+          >
+            <div className="md:col-span-5 space-y-2" data-gsap-stagger>
               <p className="text-sm font-semibold text-white">
                 Offline-first desktop study workspace for every board, curriculum, and university.
               </p>
@@ -1174,7 +1393,7 @@ function LandingContent({
               </p>
             </div>
 
-            <div className="md:col-span-2 space-y-2">
+            <div className="md:col-span-2 space-y-2" data-gsap-stagger>
               <p className="font-mono-tech text-white/55 uppercase">Explore</p>
               <div className="flex flex-col gap-1.5 items-start">
                 <button type="button" onClick={() => scrollToSection('workspace')} className="u-anim cursor-pointer">Workspace</button>
@@ -1183,7 +1402,7 @@ function LandingContent({
               </div>
             </div>
 
-            <div className="md:col-span-2 space-y-2">
+            <div className="md:col-span-2 space-y-2" data-gsap-stagger>
               <p className="font-mono-tech text-white/55 uppercase">Access</p>
               <div className="flex flex-col gap-1.5 items-start">
                 <button type="button" onClick={() => scrollToSection('how-it-works')} className="u-anim cursor-pointer">How It Works</button>
@@ -1192,7 +1411,7 @@ function LandingContent({
               </div>
             </div>
 
-            <div className="md:col-span-3 space-y-2 md:text-right">
+            <div className="md:col-span-3 space-y-2 md:text-right" data-gsap-stagger>
               <p className="font-mono-tech text-white/55 uppercase">Display</p>
               <button
                 type="button"

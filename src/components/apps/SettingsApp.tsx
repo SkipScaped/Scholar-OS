@@ -1068,7 +1068,13 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                       >
                         {prov.models.map((m) => (
                           <option key={m} value={m}>
-                            {m}
+                            {m === 'gemini-3.5-flash-lite'
+                              ? 'Gemini 3.5 Flash Lite (Fast)'
+                              : m === 'gemini-helium'
+                              ? 'Gemini Helium'
+                              : m === 'gemini-4-hydrogen'
+                              ? 'Gemini 4 Hydrogen'
+                              : m}
                           </option>
                         ))}
                         {!inList && prov.selected && (

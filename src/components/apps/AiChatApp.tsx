@@ -1146,7 +1146,7 @@ export const AiChatApp: React.FC<AiChatAppProps> = ({ state, updateState, onOpen
             throw new Error(
               state.offlineOnlyMode || !isOnline
                 ? `No on-device Vision/OCR model is loaded yet and the browser is offline. Go online briefly and click "Load Vision" to cache ${resolveModelPreset(state.localVisionModelId).label}.`
-                : 'No on-device Vision/OCR model is loaded yet. Click "Load Vision" in the sidebar (SmolVLM or Florence-2) or switch to Cloud API.',
+                : 'No on-device Vision/OCR model is loaded yet. Click "Load Vision" in the sidebar (Florence-2) or switch to Cloud API.',
             );
           }
           const loadedPreset = resolveModelPreset(snapNow.modelId);
@@ -1310,7 +1310,7 @@ export const AiChatApp: React.FC<AiChatAppProps> = ({ state, updateState, onOpen
           throw new Error(
             state.offlineOnlyMode || !isOnline
               ? `No on-device Vision/OCR model is loaded yet and the browser is offline. Go online briefly and click "Load Vision" to cache ${resolveModelPreset(state.localVisionModelId).label}.`
-              : 'Load an on-device Vision/OCR model (SmolVLM 500M or Florence-2) in the sidebar or click below, or switch to Cloud API.',
+              : 'Load an on-device Vision/OCR model (Florence-2 Base OCR) in the sidebar or click below, or switch to Cloud API.',
           );
         }
         activeRunIsLocalRef.current = true;
@@ -2034,7 +2034,13 @@ export const AiChatApp: React.FC<AiChatAppProps> = ({ state, updateState, onOpen
                 >
                   {currentCloudModelsList.map((m) => (
                     <option key={m} value={m}>
-                      {m}
+                      {m === 'gemini-3.5-flash-lite'
+                        ? 'Gemini 3.5 Flash Lite (Fast)'
+                        : m === 'gemini-helium'
+                        ? 'Gemini Helium'
+                        : m === 'gemini-4-hydrogen'
+                        ? 'Gemini 4 Hydrogen'
+                        : m}
                     </option>
                   ))}
                   {!currentCloudModelsList.includes(currentCloudModel) && currentCloudModel && (

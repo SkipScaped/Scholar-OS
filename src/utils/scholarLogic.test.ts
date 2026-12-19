@@ -393,14 +393,14 @@ test('Vision presets, custom model slug validator, and memory label formatting w
   assert.ok(LOCAL_TEXT_PRESETS.length >= 4);
   assert.equal(LOCAL_VISION_PRESETS.length, 2);
 
-  const smol = resolveModelPreset('onnx-community/SmolVLM-500M-Instruct');
-  assert.equal(smol.modality, 'vision');
-  assert.equal(smol.architecture, 'smolvlm');
-  assert.equal(smol.visionRecommended, true);
+  const florFt = resolveModelPreset('onnx-community/Florence-2-base-ft');
+  assert.equal(florFt.modality, 'vision');
+  assert.equal(florFt.architecture, 'florence2');
+  assert.equal(florFt.visionRecommended, true);
 
-  const flor = resolveModelPreset('onnx-community/Florence-2-base-ft');
-  assert.equal(flor.modality, 'vision');
-  assert.equal(flor.architecture, 'florence2');
+  const florBase = resolveModelPreset('onnx-community/Florence-2-base');
+  assert.equal(florBase.modality, 'vision');
+  assert.equal(florBase.architecture, 'florence2');
 
   assert.equal(resolveModelPreset('org/custom-florence-2-large').architecture, 'florence2');
   assert.equal(resolveModelPreset('org/my-vlm-2b').architecture, 'smolvlm');

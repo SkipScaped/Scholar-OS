@@ -31,7 +31,7 @@ export const HERO_CYCLE: readonly HeroCycleItem[] = [
     id: 'labs-2d3d',
     desktop: 'LOCAL AI',
     mobile: ['LOCAL', 'AI'],
-    caption: '03 · Qwen2.5 0.5B, SmolVLM 500M, and Florence-2 cached once by model ID.',
+    caption: '03 · Qwen2.5 0.5B, Florence-2 Base (OCR), and Florence-2 Base cached once by model ID.',
   },
   {
     id: 'finder',
@@ -51,7 +51,7 @@ export const TICKER_ITEMS: readonly string[] = [
   'SCHOLAR OS · BUILT FOR EVERY BOARD & UNIVERSITY',
   'PATREON OR WHATSAPP · $5 / MONTH · 1-DEVICE LICENSE',
   '100% OFFLINE AFTER LOAD · INDEXEDDB + CACHE STORAGE',
-  'LOCAL AI · QWEN2.5 0.5B · SMOLVLM 500M · FLORENCE-2',
+  'LOCAL AI · QWEN2.5 0.5B · FLORENCE-2 OCR · VISION',
   'CLOUD AI · GEMINI HYDROGEN · CLAUDE · CHATGPT',
   'SCHOLAR CODE · BUILT-IN TERMINAL · SCHOLARSCRIPT (.SS)',
   'UNIVERSAL FINDER · PDF · DOCX · PPTX · XLSX · ZIP · MEDIA',
@@ -84,14 +84,14 @@ export const CORE_PILLARS: readonly CorePillar[] = [
     accentFg: TOKENS.paper,
     heroTitle: 'On-device AI weights cached once, reused across updates.',
     heroSummary:
-      'Run Qwen2.5 0.5B, SmolVLM 500M, and Florence-2 directly on WebGPU (q4f16) or CPU (WASM). Model shards are keyed by canonical model ID and quantization — never tied to the OS version.',
+      'Run Qwen2.5 0.5B, Florence-2 Base (OCR), and Florence-2 Base directly on WebGPU (q4f16/fp16) or CPU (WASM). Model shards are keyed by canonical model ID and quantization — never tied to the OS version.',
     cardHeading: 'WebGPU & CPU models with persistent cache',
     labSubtitle: 'Inspect canonical cache lanes and offline-only locks (interactive preview).',
     illustrationLabel: 'CACHED ON DEVICE',
     illustrationLines: [
       'onnx-community/Qwen2.5-0.5B-Instruct',
-      'onnx-community/SmolVLM-500M-Instruct',
       'onnx-community/Florence-2-base-ft',
+      'onnx-community/Florence-2-base',
     ],
   },
   {
@@ -190,20 +190,20 @@ export const LOCAL_AI_MODELS: readonly LocalAiModelCard[] = [
       'Fast on-device tutoring, summaries, code help, and ScholarScript drafting with zero internet after the initial cache.',
   },
   {
-    id: 'smolvlm',
-    label: 'VISION + CHAT',
-    repo: 'SmolVLM-500M-Instruct',
-    runtime: 'Multimodal image & prompt',
+    id: 'florence-ft',
+    label: 'OCR & DIAGRAMS',
+    repo: 'Florence-2-base-ft',
+    runtime: 'WebGPU (fp16) or CPU (q4)',
     detail:
-      'Analyze diagrams, handwritten notes, worksheets, and lab screenshots directly on your own machine.',
+      'Extract text, equations, and structured descriptions from slides, textbook pages, and study figures locally.',
   },
   {
     id: 'florence',
-    label: 'DOCUMENT & OCR',
-    repo: 'Florence-2-base-ft',
-    runtime: 'Captioning, OCR & region tasks',
+    label: 'VISION + CAPTION',
+    repo: 'Florence-2-base',
+    runtime: 'Multimodal image & prompt',
     detail:
-      'Extract text and structured descriptions from slides, textbook pages, and study figures locally.',
+      'Analyze diagrams, graphs, worksheets, and lab screenshots directly on your own machine offline.',
   },
 ];
 
@@ -356,7 +356,7 @@ export const FOUR_STEPS: readonly WorkflowStep[] = [
   {
     num: '03',
     title: 'Cache local AI once',
-    desc: 'Download Qwen2.5, SmolVLM, or Florence-2 into version-independent cache storage and reuse weights across updates.',
+    desc: 'Download Qwen2.5 and Florence-2 models into version-independent cache storage and reuse weights across updates.',
     inputLabel: 'YOU PICK',
     inputText: 'WebGPU (q4f16) or CPU (WASM)',
     outputLabel: 'YOU GET',
@@ -395,7 +395,7 @@ export const FINDER_FORMATS: readonly FinderFormatItem[] = [
 export const PATREON_INCLUDED: readonly string[] = [
   'Single $5/month pass via Patreon or WhatsApp (0370 537 5016) — 1-device license lock, no tiered lockouts',
   'All boards & curricula worldwide: 103 indexed boards, 10,000+ universities, 35 degree programs, plus custom entry',
-  'On-device local AI (Qwen2.5 0.5B, SmolVLM 500M, Florence-2) with persistent version-independent cache',
+  'On-device local AI (Qwen2.5 0.5B, Florence-2 OCR & Vision) with persistent version-independent cache',
   'Scholar Code 60fps editor, built-in terminal, ScholarScript (.ss) runtime, and Scholar App Store',
   '2D Motion Lab, keyframed animation timeline, PhET 3D STEM Lab, Desmos graphing, and STEM Arcade',
   'Universal offline Finder viewer for PDF, Word, PowerPoint, Excel, CSV, code, audio, video, and ZIP',
@@ -426,7 +426,7 @@ export const FAQS: readonly FaqItem[] = [
   },
   {
     q: 'Will my downloaded AI models re-download when the app updates?',
-    a: 'No. Local AI weights (Qwen2.5-0.5B-Instruct, SmolVLM-500M-Instruct, and Florence-2-base-ft) are cached by canonical model ID and quantization rather than the app version number, and the app requests persistent browser storage. Clearing cache is always an explicit manual button.',
+    a: 'No. Local AI weights (Qwen2.5-0.5B-Instruct, Florence-2-base-ft, and Florence-2-base) are cached by canonical model ID and quantization rather than the app version number, and the app requests persistent browser storage. Clearing cache is always an explicit manual button.',
   },
   {
     q: 'Does it really work with zero internet?',

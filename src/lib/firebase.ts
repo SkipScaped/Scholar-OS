@@ -3,6 +3,7 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
+  OAuthProvider,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -153,6 +154,26 @@ export const signInWithGoogle = async (
   return {
     user: result.user,
     accessToken: cachedWorkspaceAccessToken,
+  };
+};
+
+export const signInWithMicrosoft = async (): Promise<{
+  user: User;
+  accessToken: string | null;
+}> => {
+  const provider = new OAuthProvider('microsoft.com');
+  provider.setCustomParameters({
+    prompt: 'select_account',
+  });
+  provider.addScope('openid');
+  provider.addScope('profile');
+  provider.addScope('email');
+  provider.addScope('User.Read');
+  const result = await signInWithPopup(auth, provider);
+  const credential = OAuthProvider.credentialFromResult(result);
+  return {
+    user: result.user,
+    accessToken: credential?.accessToken ?? null,
   };
 };
 

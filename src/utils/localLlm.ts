@@ -584,7 +584,10 @@ export async function runLocalVision(opts: {
   onToken?: (token: string, accumulated: string) => void;
 }): Promise<string> {
   assertLicensed();
-  const modelId = opts.modelId || 'onnx-community/SmolVLM-500M-Instruct';
+  const rawId = opts.modelId || 'onnx-community/Florence-2-base-ft';
+  const modelId = /^onnx-community\/smolvlm/i.test(rawId.trim())
+    ? 'onnx-community/Florence-2-base-ft'
+    : rawId.trim();
   const device = opts.device || 'auto';
   const preset = resolveModelPreset(modelId);
   const blocked = isOfflineBlocked(Boolean(opts.offlineOnly));
@@ -753,7 +756,7 @@ export interface AiProviderStatus {
 }
 
 export const DEFAULT_PROVIDER_MODELS: AiProviderStatus['models'] = {
-  gemini: ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'],
+  gemini: ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'],
   groq: [
     'llama-3.3-70b-versatile',
     'meta-llama/llama-4-scout-17b-16e-instruct',
@@ -762,10 +765,9 @@ export const DEFAULT_PROVIDER_MODELS: AiProviderStatus['models'] = {
   ],
   claude: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-20241022'],
   openrouter: [
-    'google/gemini-2.5-flash',
-    'anthropic/claude-3.5-haiku',
-    'openai/gpt-4o-mini',
-    'qwen/qwen2.5-vl-72b-instruct:free',
+    'google/gemini-helium',
+    'anthropic/claude-haiku-5.5',
+    'nvidia/nemotron-3.5-lightning:free',
   ],
   'openai-compat': ['gpt-4o-mini', 'gpt-4o'],
 };

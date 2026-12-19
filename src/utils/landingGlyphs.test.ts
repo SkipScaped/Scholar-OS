@@ -50,6 +50,6 @@ test('landingData: Patreon-only, all-boards, zero template/Stripe leftovers, and
   assert.ok(!/trelvynq/i.test(serialized));
   assert.ok(!/stripe/i.test(serialized));
   assert.ok(!/launch scholar os/i.test(serialized));
-  assert.ok(serialized.includes('onnx-community/SmolVLM-500M-Instruct'));
+  assert.ok(serialized.includes('onnx-community/Florence-2-base-ft'));
   assert.ok(serialized.includes('Muhammad Aaliyan Adnan'));
 });

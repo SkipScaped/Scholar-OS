@@ -141,6 +141,7 @@ export default defineConfig(() => {
       format: 'es' as const,
     },
     resolve: {
+      dedupe: ['three'],
       alias: {
         '@': path.resolve(__dirname, '.'),
       },

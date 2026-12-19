@@ -299,7 +299,7 @@ export const NotesVaultApp: React.FC<NotesVaultAppProps> = ({
         if (needsVision) {
           if (snap.status !== 'ready' || snap.modality !== 'vision') {
             throw new Error(
-              'No on-device Vision/OCR model is loaded yet. Load SmolVLM or Florence-2 in Scholar AI / Settings, or switch routing to Cloud API.',
+              'No on-device Vision/OCR model is loaded yet. Load Florence-2 Base (OCR) in Scholar AI / Settings, or switch routing to Cloud API.',
             );
           }
           const preset = resolveModelPreset(snap.modelId);

@@ -322,12 +322,25 @@ export function LocalAiRuntimeVisualizer({
       }
     };
 
+    let isVisible = true;
+    const tickIfVisible = () => {
+      if (isVisible) drawFrame();
+    };
+    const io = new IntersectionObserver(
+      (entries) => {
+        isVisible = entries.some((e) => e.isIntersecting);
+      },
+      { threshold: 0.05 },
+    );
+    io.observe(canvas);
+
     drawFrame();
     if (motionOn && playing) {
-      gsap.ticker.add(drawFrame);
+      gsap.ticker.add(tickIfVisible);
     }
     return () => {
-      gsap.ticker.remove(drawFrame);
+      gsap.ticker.remove(tickIfVisible);
+      io.disconnect();
       ro.disconnect();
     };
   }, [motionOn, playing, compareRedownload, offlineLocked, profile.speed, profile.workers]);
@@ -488,12 +501,14 @@ export function PixelSignalEqualizer() {
   useEffect(() => {
     const container = gridRef.current;
     if (!container) return;
-    const bars = container.querySelectorAll<HTMLElement>('[data-eq-col]');
+    const bars = Array.from(container.querySelectorAll<HTMLElement>('[data-eq-col]'));
     if (!bars.length) return;
+    const barBlocks = bars.map((colEl) =>
+      Array.from(colEl.querySelectorAll<HTMLElement>('[data-eq-block]')),
+    );
 
-    if (!motionOn) {
-      bars.forEach((colEl, i) => {
-        const blocks = colEl.querySelectorAll<HTMLElement>('[data-eq-block]');
+    const renderStatic = () => {
+      barBlocks.forEach((blocks, i) => {
         const activeCount = Math.max(
           1,
           Math.round(((Math.sin(i * 0.45) + 1) / 2) * EQ_ROWS * mode.amp),
@@ -502,37 +517,49 @@ export function PixelSignalEqualizer() {
           b.style.opacity = EQ_ROWS - 1 - rIdx < activeCount ? '1' : '0.14';
         });
       });
+    };
+
+    if (!motionOn) {
+      renderStatic();
       return;
     }
 
-    let stepCount = 0;
-    const animateStep = () => {
-      stepCount++;
-      bars.forEach((colEl, i) => {
-        const blocks = colEl.querySelectorAll<HTMLElement>('[data-eq-block]');
-        const wave =
-          (Math.sin(i * 0.42 + stepCount * (0.42 + modeIdx * 0.18)) +
-            Math.cos(i * 0.21 - stepCount * 0.28) +
-            2) /
-          4;
-        const activeCount = Math.max(
-          1,
-          Math.min(EQ_ROWS, Math.round(wave * EQ_ROWS * mode.amp + 0.5)),
-        );
-        blocks.forEach((b, rIdx) => {
-          const lit = EQ_ROWS - 1 - rIdx < activeCount;
-          gsap.to(b, {
-            opacity: lit ? 1 : 0.14,
-            duration: mode.speed,
-            ease: 'steps(2)',
-          });
-        });
-      });
+    let isVisible = true;
+    const io = new IntersectionObserver(
+      (entries) => {
+        isVisible = entries.some((e) => e.isIntersecting);
+      },
+      { threshold: 0.05 },
+    );
+    io.observe(container);
+
+    let rafId = 0;
+    const speedFactor = 0.0022 / Math.max(0.25, mode.speed);
+    const freqShift = 0.42 + modeIdx * 0.14;
+
+    const tick = (now: number) => {
+      if (isVisible) {
+        const t = now * speedFactor;
+        for (let i = 0; i < barBlocks.length; i++) {
+          const wave =
+            (Math.sin(i * freqShift + t) + Math.cos(i * 0.21 - t * 0.72) + 2) / 4;
+          const level = wave * EQ_ROWS * mode.amp;
+          const blocks = barBlocks[i];
+          for (let rIdx = 0; rIdx < blocks.length; rIdx++) {
+            const rowFromBottom = EQ_ROWS - 1 - rIdx;
+            const op = Math.min(1, Math.max(0.14, level - rowFromBottom + 0.55));
+            blocks[rIdx].style.opacity = op.toFixed(2);
+          }
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
     };
 
-    animateStep();
-    const id = window.setInterval(animateStep, Math.round(mode.speed * 1000));
-    return () => window.clearInterval(id);
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      io.disconnect();
+    };
   }, [motionOn, modeIdx, mode.amp, mode.speed]);
 
   return (
@@ -609,10 +636,11 @@ export function SystemArchitectureGraphic() {
           { x: 0, opacity: 1 },
           {
             x: endX - startX,
-            duration: 1.5 + (i % 3) * 0.35,
-            delay: i * 0.22,
+            duration: 1.8 + (i % 3) * 0.4,
+            delay: i * 0.24,
             repeat: -1,
-            ease: 'steps(14)',
+            ease: 'none',
+            force3D: true,
           },
         ),
       );
@@ -622,6 +650,20 @@ export function SystemArchitectureGraphic() {
       tweens.forEach((tw) => tw.kill());
     };
   }, [motionOn, activeLayer]);
+
+  useEffect(() => {
+    if (!motionOn || !svgRef.current) return;
+    const core = svgRef.current.querySelector('[data-arch-core]');
+    if (!core) return;
+    const tw = gsap.fromTo(
+      core,
+      { opacity: 0.65, scale: 0.97, transformOrigin: '380px 110px' },
+      { opacity: 1, scale: 1, duration: 0.34, ease: 'power2.out', clearProps: 'opacity,transform' },
+    );
+    return () => {
+      tw.kill();
+    };
+  }, [activeLayer, motionOn]);
 
   return (
     <div className="border border-[var(--sodium)] bg-[var(--paper)] text-[var(--ink)]">
@@ -707,16 +749,16 @@ export function SystemArchitectureGraphic() {
             <rect x="20" y="88" width="160" height="44" fill={TOKENS.paper} stroke={TOKENS.ink} strokeWidth="2" />
             <rect x="20" y="88" width="8" height="44" fill={TOKENS.green} />
             <text x="36" y="108" fontSize="11" fontWeight="700" fill={TOKENS.ink}>GLOBAL BOARDS</text>
-            <text x="36" y="123" fontSize="10" fill={TOKENS.ink}>103 Boards · 53 Unis</text>
+            <text x="36" y="123" fontSize="10" fill={TOKENS.ink}>103 Boards · 10k+ Unis</text>
 
             <rect x="20" y="148" width="160" height="44" fill={TOKENS.paper} stroke={TOKENS.ink} strokeWidth="2" />
             <rect x="20" y="148" width="8" height="44" fill={TOKENS.blue} />
             <text x="36" y="168" fontSize="11" fontWeight="700" fill={TOKENS.ink}>LOCAL AI WEIGHTS</text>
-            <text x="36" y="183" fontSize="10" fill={TOKENS.ink}>Qwen · SmolVLM · Flor.</text>
+            <text x="36" y="183" fontSize="10" fill={TOKENS.ink}>Qwen · Florence-2 OCR</text>
           </g>
 
           {/* Column 2: Core */}
-          <g>
+          <g data-arch-core>
             <rect x="300" y="40" width="160" height="140" fill={TOKENS.sodium} stroke={TOKENS.rustBright} strokeWidth="3" />
             <rect x="300" y="40" width="160" height="22" fill={TOKENS.rust} />
             <text x="312" y="55" fontSize="10" fontWeight="700" fill={TOKENS.paper}>LOCAL-FIRST CORE</text>
@@ -731,14 +773,14 @@ export function SystemArchitectureGraphic() {
             <text x="312" y="114" fontSize="10" fill={TOKENS.ink}>· IndexedDB vault</text>
             <text x="312" y="132" fontSize="10" fill={TOKENS.ink}>· Persistent Cache API</text>
             <text x="312" y="150" fontSize="10" fill={TOKENS.ink}>· Offline-only toggle</text>
-            <text x="312" y="168" fontSize="10" fill={TOKENS.ink}>· Sandboxed .ss VM</text>
+            <text x="312" y="168" fontSize="10" fill={TOKENS.ink}>· Sandboxed .ss / .qnt</text>
           </g>
 
           {/* Column 3: Apps */}
           <g>
             <rect x="560" y="28" width="180" height="44" fill={TOKENS.paper} stroke={TOKENS.ink} strokeWidth="2" />
             <rect x="732" y="28" width="8" height="44" fill={TOKENS.blue} />
-            <text x="574" y="48" fontSize="11" fontWeight="700" fill={TOKENS.ink}>SCHOLAR CODE &amp; .SS</text>
+            <text x="574" y="48" fontSize="11" fontWeight="700" fill={TOKENS.ink}>SCHOLAR CODE &amp; .QNT</text>
             <text x="574" y="63" fontSize="10" fill={TOKENS.ink}>Editor · Terminal · Store</text>
 
             <rect x="560" y="88" width="180" height="44" fill={TOKENS.paper} stroke={TOKENS.ink} strokeWidth="2" />
@@ -757,14 +799,127 @@ export function SystemArchitectureGraphic() {
   );
 }
 
+// Crisp geometric GSAP motion accents positioned subtly inside landing bands.
+export function PixelKineticBackdrop({
+  variant = 'hero',
+}: {
+  variant?: 'hero' | 'boards' | 'unlock';
+}) {
+  const { motionOn } = useLandingMotion();
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const nodes = root.querySelectorAll<HTMLElement>('[data-orb-float]');
+    if (!motionOn) {
+      gsap.killTweensOf(nodes);
+      gsap.set(nodes, { clearProps: 'transform,opacity' });
+      return;
+    }
+
+    const tweens = Array.from(nodes).map((el, i) =>
+      gsap.to(el, {
+        y: i % 2 === 0 ? -10 : 10,
+        rotation: i % 2 === 0 ? 12 : -12,
+        duration: 2.8 + i * 0.45,
+        repeat: -1,
+        yoyo: true,
+        ease: 'sine.inOut',
+      }),
+    );
+
+    return () => {
+      tweens.forEach((tw) => tw.kill());
+    };
+  }, [motionOn]);
+
+  if (variant === 'boards') {
+    return (
+      <div
+        ref={rootRef}
+        aria-hidden="true"
+        className="pointer-events-none select-none absolute right-6 top-8 hidden lg:flex items-center gap-3 opacity-80"
+      >
+        <div
+          data-gsap-drift="135"
+          className="w-7 h-7 border-2 border-[var(--ink)] bg-[var(--paper)]"
+        />
+        <div
+          data-orb-float
+          className="w-4 h-4 bg-[var(--rust)] border border-[var(--ink)]"
+        />
+        <div
+          data-gsap-drift="-90"
+          className="w-5 h-5 border-2 border-[var(--ink)] grid grid-cols-2"
+        >
+          <span className="bg-[var(--ink)]" />
+          <span className="bg-transparent" />
+          <span className="bg-transparent" />
+          <span className="bg-[var(--ink)]" />
+        </div>
+      </div>
+    );
+  }
+
+  if (variant === 'unlock') {
+    return (
+      <div
+        ref={rootRef}
+        aria-hidden="true"
+        className="pointer-events-none select-none absolute right-8 top-8 hidden lg:flex items-center gap-2.5 opacity-85"
+      >
+        <div
+          data-orb-float
+          className="w-6 h-6 border-2 border-[var(--ink)] bg-[var(--rust)]"
+        />
+        <div
+          data-gsap-drift="180"
+          className="w-9 h-9 border-2 border-[var(--ink)] flex items-center justify-center bg-[var(--paper)]"
+        >
+          <span className="w-3 h-3 bg-[var(--ink)] block" />
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}
+
 // Surface-aware bottom-left section jumper and bottom-right (Top) button.
 export function FloatingSectionControls() {
-  const { scrollRef, scrollToSection, scrollToTop } = useLandingMotion();
+  const { motionOn, scrollRef, scrollToSection, scrollToTop } = useLandingMotion();
   const [surface, setSurface] = useState<'sodium' | 'paper' | 'ink'>('sodium');
   const [showTop, setShowTop] = useState(false);
   const [sections, setSections] = useState<Array<{ id: string; label: string }>>([]);
   const [activeLabel, setActiveLabel] = useState('01 Overview');
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const topBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!popoverOpen || !popoverRef.current || !motionOn) return;
+    const tw = gsap.fromTo(
+      popoverRef.current,
+      { opacity: 0, y: 8, scale: 0.96 },
+      { opacity: 1, y: 0, scale: 1, duration: 0.22, ease: 'power2.out', clearProps: 'transform,opacity' },
+    );
+    return () => {
+      tw.kill();
+    };
+  }, [popoverOpen, motionOn]);
+
+  useEffect(() => {
+    if (!showTop || !topBtnRef.current || !motionOn) return;
+    const tw = gsap.fromTo(
+      topBtnRef.current,
+      { opacity: 0, y: 10 },
+      { opacity: 1, y: 0, duration: 0.24, ease: 'power2.out', clearProps: 'transform,opacity' },
+    );
+    return () => {
+      tw.kill();
+    };
+  }, [showTop, motionOn]);
 
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -811,10 +966,13 @@ export function FloatingSectionControls() {
 
   return (
     <>
-      {sections.length > 1 && (
+      {showTop && sections.length > 1 && (
         <div className="fixed left-[var(--margin)] bottom-4 z-[210] hidden md:block">
           {popoverOpen && (
-            <div className="mb-2 border border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] p-1.5 min-w-[200px]">
+            <div
+              ref={popoverRef}
+              className="mb-2 border border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] p-1.5 min-w-[200px]"
+            >
               {sections.map((sec) => (
                 <button
                   key={sec.id}
@@ -847,6 +1005,7 @@ export function FloatingSectionControls() {
 
       {showTop && (
         <button
+          ref={topBtnRef}
           type="button"
           onClick={scrollToTop}
           className={`fixed right-[var(--margin)] bottom-4 z-[210] px-3 py-1.5 text-xs font-mono-tech border transition-colors cursor-pointer ${badgeTone}`}

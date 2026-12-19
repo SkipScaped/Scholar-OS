@@ -2,6 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Atom01Icon,
@@ -31,15 +36,98 @@ import { soundFx } from '../../utils/soundFx';
 import type { HugeIconData } from '../AppIconTile';
 import {
   buildLabScene,
+  createBenchRoughnessTexture,
   createBenchTexture,
   createContactShadowTexture,
   createSharedMaterials,
+  createSoftParticleTexture,
+  createStudioBackdropDome,
+  createStudioStageFrame,
   type BuiltLabScene,
   type CameraViewKey,
   type LabSceneId,
   type LabSimState,
   type SharedLabMaterials,
 } from './lab3d/labBuilders';
+
+type LightingPresetKey = 'studio' | 'warm' | 'optics';
+
+const LIGHTING_PRESETS: Record<
+  LightingPresetKey,
+  {
+    label: string;
+    fogHex: number;
+    skyTop: number;
+    skyMid: number;
+    skyHorizon: number;
+    hemiSky: number;
+    hemiGround: number;
+    hemiInt: number;
+    keyHex: number;
+    keyInt: number;
+    rimHex: number;
+    rimInt: number;
+    fillHex: number;
+    fillInt: number;
+    exposure: number;
+    bloomStrength: number;
+  }
+> = {
+  studio: {
+    label: 'Studio',
+    fogHex: 0x162238,
+    skyTop: 0x070d1c,
+    skyMid: 0x0f1b31,
+    skyHorizon: 0x192944,
+    hemiSky: 0xdbeafe,
+    hemiGround: 0x1e293b,
+    hemiInt: 0.9,
+    keyHex: 0xfff5e4,
+    keyInt: 2.35,
+    rimHex: 0x38bdf8,
+    rimInt: 1.15,
+    fillHex: 0x93c5fd,
+    fillInt: 0.55,
+    exposure: 1.14,
+    bloomStrength: 0.24,
+  },
+  warm: {
+    label: 'Warm Lab',
+    fogHex: 0x201a16,
+    skyTop: 0x0f0b09,
+    skyMid: 0x1b1512,
+    skyHorizon: 0x2b221c,
+    hemiSky: 0xfef3c7,
+    hemiGround: 0x292524,
+    hemiInt: 0.85,
+    keyHex: 0xffedd5,
+    keyInt: 2.5,
+    rimHex: 0xf59e0b,
+    rimInt: 1.0,
+    fillHex: 0xfde68a,
+    fillInt: 0.45,
+    exposure: 1.12,
+    bloomStrength: 0.22,
+  },
+  optics: {
+    label: 'Darkroom',
+    fogHex: 0x050912,
+    skyTop: 0x02040a,
+    skyMid: 0x040814,
+    skyHorizon: 0x091326,
+    hemiSky: 0x60a5fa,
+    hemiGround: 0x020617,
+    hemiInt: 0.38,
+    keyHex: 0xe0f2fe,
+    keyInt: 1.1,
+    rimHex: 0x22d3ee,
+    rimInt: 1.65,
+    fillHex: 0x38bdf8,
+    fillInt: 0.3,
+    exposure: 1.18,
+    bloomStrength: 0.44,
+  },
+};
 
 interface SceneMeta {
   id: LabSceneId;
@@ -82,6 +170,7 @@ export const Lab3DStudioApp: React.FC = () => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [sceneId, setSceneId] = useState<LabSceneId>('titration');
   const [camView, setCamView] = useState<CameraViewKey>('hero');
+  const [lightingKey, setLightingKey] = useState<LightingPresetKey>('studio');
   const [playing, setPlaying] = useState(true);
   const [hudVisible, setHudVisible] = useState(true);
   const [ready, setReady] = useState(false);
@@ -195,8 +284,19 @@ export const Lab3DStudioApp: React.FC = () => {
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
     controls: OrbitControls;
+    renderer: THREE.WebGLRenderer;
     sharedMats: SharedLabMaterials;
     shadowDisc: THREE.Mesh;
+    hemi: THREE.HemisphereLight;
+    keyLight: THREE.DirectionalLight;
+    rimLight: THREE.DirectionalLight;
+    fillLight: THREE.DirectionalLight;
+    bloomPass: UnrealBloomPass | null;
+    skyUniforms: {
+      uTop: { value: THREE.Color };
+      uMid: { value: THREE.Color };
+      uHorizon: { value: THREE.Color };
+    };
     activeRig: BuiltLabScene | null;
     camTransitionActive: boolean;
   } | null>(null);
@@ -218,7 +318,7 @@ export const Lab3DStudioApp: React.FC = () => {
     renderer.setSize(width, height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = LIGHTING_PRESETS.studio.exposure;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.width = '100%';
@@ -226,45 +326,87 @@ export const Lab3DStudioApp: React.FC = () => {
     renderer.domElement.style.display = 'block';
     host.appendChild(renderer.domElement);
 
-    const scene = new THREE.Scene();
-    const bgHex = 0x111827;
-    scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.Fog(bgHex, 13, 30);
+    const maxAniso = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const initPreset = LIGHTING_PRESETS.studio;
 
-    // PBR Environment reflections
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(initPreset.fogHex);
+    scene.fog = new THREE.FogExp2(initPreset.fogHex, 0.042);
+
+    // Gradient studio backdrop dome (eliminates flat dark void)
+    const skyDome = createStudioBackdropDome(
+      initPreset.skyTop,
+      initPreset.skyMid,
+      initPreset.skyHorizon,
+    );
+    scene.add(skyDome.mesh);
+
+    // PBR Environment reflections (RoomEnvironment on every device)
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
-    const envRT = pmrem.fromScene(roomEnv, 0.04);
+    const envRT = pmrem.fromScene(roomEnv, 0.035);
     scene.environment = envRT.texture;
     roomEnv.dispose();
     pmrem.dispose();
 
-    // Warm/cool 3-point laboratory studio lighting
-    const hemi = new THREE.HemisphereLight(0xcbd5e1, 0x1e293b, 0.85);
+    // Warm/cool 3-point laboratory studio lighting + soft fill
+    const hemi = new THREE.HemisphereLight(
+      initPreset.hemiSky,
+      initPreset.hemiGround,
+      initPreset.hemiInt,
+    );
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.2);
-    keyLight.position.set(5.5, 9.0, 6.2);
+    const keyLight = new THREE.DirectionalLight(initPreset.keyHex, initPreset.keyInt);
+    keyLight.position.set(5.5, 9.2, 6.4);
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(isSoftwareGl ? 1024 : 2048, isSoftwareGl ? 1024 : 2048);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 26;
     keyLight.shadow.camera.left = -6;
     keyLight.shadow.camera.right = 6;
     keyLight.shadow.camera.top = 6;
     keyLight.shadow.camera.bottom = -6;
-    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.bias = -0.0004;
     keyLight.shadow.normalBias = 0.02;
+    keyLight.shadow.radius = 3;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.85);
-    rimLight.position.set(-6.0, 4.5, -5.5);
+    const rimLight = new THREE.DirectionalLight(initPreset.rimHex, initPreset.rimInt);
+    rimLight.position.set(-6.2, 4.8, -5.8);
     scene.add(rimLight);
 
-    // Phenolic laboratory benchtop + contact shadow grounding disc
-    const benchTex = createBenchTexture();
-    const benchGeo = new THREE.PlaneGeometry(34, 34);
-    const benchMat = new THREE.MeshStandardMaterial({ map: benchTex, roughness: 0.78, metalness: 0.08 });
+    const fillLight = new THREE.DirectionalLight(initPreset.fillHex, initPreset.fillInt);
+    fillLight.position.set(-4.5, 3.2, 5.5);
+    scene.add(fillLight);
+
+    // Studio softbox area lights (real GPU only for elongated glossy specular streaks)
+    if (!isSoftwareGl) {
+      RectAreaLightUniformsLib.init();
+      const keyBox = new THREE.RectAreaLight(0xfff7ed, 3.2, 5.5, 2.6);
+      keyBox.position.set(3.2, 6.8, 3.5);
+      keyBox.lookAt(0, 1.4, 0);
+      scene.add(keyBox);
+
+      const rimBox = new THREE.RectAreaLight(0x7dd3fc, 2.6, 4.6, 2.2);
+      rimBox.position.set(-4.6, 3.8, -4.0);
+      rimBox.lookAt(0, 1.4, 0);
+      scene.add(rimBox);
+    }
+
+    // Phenolic laboratory benchtop with companion roughness map + contact grounding disc
+    const benchTex = createBenchTexture(maxAniso);
+    const benchRoughTex = createBenchRoughnessTexture(maxAniso);
+    const benchGeo = new THREE.PlaneGeometry(38, 38);
+    const benchMat = new THREE.MeshStandardMaterial({
+      map: benchTex,
+      roughnessMap: benchRoughTex,
+      bumpMap: benchRoughTex,
+      bumpScale: 0.015,
+      roughness: 0.85,
+      metalness: 0.14,
+      envMapIntensity: 1.15,
+    });
     const bench = new THREE.Mesh(benchGeo, benchMat);
     bench.rotation.x = -Math.PI / 2;
     bench.position.y = 0;
@@ -279,7 +421,35 @@ export const Lab3DStudioApp: React.FC = () => {
     shadowDisc.position.y = 0.015;
     scene.add(shadowDisc);
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 80);
+    // Subtle atmospheric lab dust motes (zero per-frame allocations)
+    const dustCount = 72;
+    const dustPositions = new Float32Array(dustCount * 3);
+    const dustPhases = new Float32Array(dustCount);
+    for (let i = 0; i < dustCount; i++) {
+      const r = 1.6 + ((i * 37) % 100) / 100 * 5.4;
+      const a = i * 2.39996;
+      dustPositions[i * 3] = Math.cos(a) * r;
+      dustPositions[i * 3 + 1] = 0.45 + ((i * 19) % 100) / 100 * 4.2;
+      dustPositions[i * 3 + 2] = Math.sin(a) * r;
+      dustPhases[i] = i * 0.61;
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+    const dustTex = createSoftParticleTexture();
+    const dustMat = new THREE.PointsMaterial({
+      map: dustTex,
+      size: 0.095,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      color: 0xbae6fd,
+    });
+    const dustPoints = new THREE.Points(dustGeo, dustMat);
+    dustPoints.frustumCulled = false;
+    scene.add(dustPoints);
+
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 90);
     camera.position.set(3.2, 3.0, 5.2);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -291,13 +461,39 @@ export const Lab3DStudioApp: React.FC = () => {
     controls.target.set(0, 2.0, 0);
 
     const sharedMats = createSharedMaterials(isSoftwareGl);
+    const stageFrame = createStudioStageFrame(sharedMats);
+    scene.add(stageFrame.group);
+
+    // GPU-only subtle bloom post-processing pipeline (skipped on software WebGL)
+    let composer: EffectComposer | null = null;
+    let bloomPass: UnrealBloomPass | null = null;
+    if (!isSoftwareGl) {
+      composer = new EffectComposer(renderer);
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.floor(width / 2), Math.floor(height / 2)),
+        initPreset.bloomStrength,
+        0.38,
+        0.92,
+      );
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+      renderer.compile(scene, camera);
+    }
 
     engineRef.current = {
       scene,
       camera,
       controls,
+      renderer,
       sharedMats,
       shadowDisc,
+      hemi,
+      keyLight,
+      rimLight,
+      fillLight,
+      bloomPass,
+      skyUniforms: skyDome.uniforms,
       activeRig: null,
       camTransitionActive: false,
     };
@@ -316,6 +512,10 @@ export const Lab3DStudioApp: React.FC = () => {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h, false);
+      if (composer) {
+        composer.setSize(w, h);
+        bloomPass?.resolution.set(Math.floor(w / 2), Math.floor(h / 2));
+      }
     });
     ro.observe(host);
 
@@ -387,8 +587,17 @@ export const Lab3DStudioApp: React.FC = () => {
           }
         }
 
+        // Gentle atmospheric dust drift (zero GC allocations)
+        const dPos = dustGeo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < dustCount; i++) {
+          const y = dPos.getY(i) + Math.sin(elapsed * 0.55 + dustPhases[i]) * 0.0016;
+          dPos.setY(i, y > 4.7 ? 0.45 : y < 0.35 ? 4.5 : y);
+        }
+        dPos.needsUpdate = true;
+
         controls.update();
-        renderer.render(scene, camera);
+        if (composer) composer.render();
+        else renderer.render(scene, camera);
         if (!firstFrameMarked) {
           firstFrameMarked = true;
           setReady(true);
@@ -410,10 +619,17 @@ export const Lab3DStudioApp: React.FC = () => {
         scene.remove(engineRef.current.activeRig.group);
         engineRef.current.activeRig.dispose();
       }
+      stageFrame.dispose();
+      skyDome.dispose();
+      dustGeo.dispose();
+      dustMat.dispose();
+      dustTex.dispose();
+      composer?.dispose();
       sharedMats.dispose();
       benchGeo.dispose();
       benchMat.dispose();
       benchTex.dispose();
+      benchRoughTex.dispose();
       shadowGeo.dispose();
       shadowMat.dispose();
       shadowTex.dispose();
@@ -425,6 +641,33 @@ export const Lab3DStudioApp: React.FC = () => {
       engineRef.current = null;
     };
   }, []);
+
+  // Apply lighting mood preset cleanly without recreating the WebGL context
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    const p = LIGHTING_PRESETS[lightingKey];
+    eng.scene.background = new THREE.Color(p.fogHex);
+    if (eng.scene.fog instanceof THREE.FogExp2 || eng.scene.fog instanceof THREE.Fog) {
+      eng.scene.fog.color.setHex(p.fogHex);
+    }
+    eng.skyUniforms.uTop.value.setHex(p.skyTop);
+    eng.skyUniforms.uMid.value.setHex(p.skyMid);
+    eng.skyUniforms.uHorizon.value.setHex(p.skyHorizon);
+    eng.hemi.color.setHex(p.hemiSky);
+    eng.hemi.groundColor.setHex(p.hemiGround);
+    eng.hemi.intensity = p.hemiInt;
+    eng.keyLight.color.setHex(p.keyHex);
+    eng.keyLight.intensity = p.keyInt;
+    eng.rimLight.color.setHex(p.rimHex);
+    eng.rimLight.intensity = p.rimInt;
+    eng.fillLight.color.setHex(p.fillHex);
+    eng.fillLight.intensity = p.fillInt;
+    eng.renderer.toneMappingExposure = p.exposure;
+    if (eng.bloomPass) {
+      eng.bloomPass.strength = p.bloomStrength;
+    }
+  }, [lightingKey]);
 
   // Swap experiment rig inside the persistent renderer (zero renderer recreation / black flash)
   useEffect(() => {
@@ -480,6 +723,7 @@ export const Lab3DStudioApp: React.FC = () => {
   return (
     <div
       data-scene={sceneId}
+      data-lighting={lightingKey}
       data-ready={ready ? '1' : '0'}
       className="relative w-full h-full flex flex-col bg-slate-950 text-slate-100 select-none overflow-hidden"
     >
@@ -521,6 +765,23 @@ export const Lab3DStudioApp: React.FC = () => {
           >
             <HugeiconsIcon icon={playing ? PauseIcon : PlayIcon} size={13} strokeWidth={2} />
           </button>
+          <div className="hidden md:flex items-center bg-white/5 rounded-lg p-0.5">
+            {(['studio', 'warm', 'optics'] as const).map((lk) => (
+              <button
+                key={lk}
+                type="button"
+                onClick={() => {
+                  soundFx.playDockTap();
+                  setLightingKey(lk);
+                }}
+                className={`px-2 py-1 rounded-md text-[11px] cursor-pointer ${
+                  lightingKey === lk ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {LIGHTING_PRESETS[lk].label}
+              </button>
+            ))}
+          </div>
           <div className="hidden sm:flex items-center bg-white/5 rounded-lg p-0.5">
             {(['hero', 'top', 'detail'] as const).map((v) => (
               <button

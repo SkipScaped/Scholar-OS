@@ -1,4 +1,5 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import gsap from 'gsap';
 import { AlertCircle, ArrowLeft, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import type { VerifiedLicense } from '@/src/utils/license';
 
@@ -28,6 +29,50 @@ export const AdminUnlockPage: React.FC<AdminUnlockPageProps> = ({
 
   const pwId = useId();
   const confirmId = useId();
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        card,
+        { y: 20, opacity: 0, scale: 0.97 },
+        { y: 0, opacity: 1, scale: 1, duration: 0.45, ease: 'power3.out', clearProps: 'transform,opacity' },
+      );
+      gsap.fromTo(
+        card.querySelectorAll('[data-admin-stagger]'),
+        { y: 12, opacity: 0 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.35,
+          stagger: 0.055,
+          delay: 0.1,
+          ease: 'power2.out',
+          clearProps: 'transform,opacity',
+        },
+      );
+    }, cardRef);
+    return () => {
+      ctx.revert();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!error || !cardRef.current) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    gsap.fromTo(
+      cardRef.current,
+      { x: -8 },
+      { x: 0, duration: 0.38, ease: 'elastic.out(1, 0.3)', clearProps: 'transform' },
+    );
+  }, [error]);
 
   useEffect(() => {
     const existingMeta = document.querySelector('meta[name="robots"]');
@@ -133,8 +178,11 @@ export const AdminUnlockPage: React.FC<AdminUnlockPageProps> = ({
       data-testid="admin-unlock-page"
       className="fixed inset-0 z-[220] flex items-center justify-center bg-[#090B10] text-slate-100 p-6 overflow-y-auto"
     >
-      <div className="w-full max-w-md rounded-2xl border border-white/12 bg-slate-900/90 p-6 sm:p-7 space-y-5 shadow-2xl">
-        <div className="flex items-start gap-3">
+      <div
+        ref={cardRef}
+        className="w-full max-w-md rounded-2xl border border-white/12 bg-slate-900/90 p-6 sm:p-7 space-y-5 shadow-2xl"
+      >
+        <div data-admin-stagger className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-xl bg-white text-slate-950 flex items-center justify-center shrink-0">
             {isFirstRunClaim ? <KeyRound className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
           </div>
@@ -170,7 +218,7 @@ export const AdminUnlockPage: React.FC<AdminUnlockPageProps> = ({
           </div>
         )}
 
-        <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-3.5">
+        <form data-admin-stagger onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-3.5">
           <div className="space-y-1.5">
             <label htmlFor={pwId} className="block text-xs font-medium text-slate-200">
               {isFirstRunClaim ? 'New Admin Password' : 'Admin Password'}
@@ -227,7 +275,7 @@ export const AdminUnlockPage: React.FC<AdminUnlockPageProps> = ({
           </button>
         </form>
 
-        <div className="flex items-center justify-between pt-2 border-t border-white/10 text-[11px] text-slate-400">
+        <div data-admin-stagger className="flex items-center justify-between pt-2 border-t border-white/10 text-[11px] text-slate-400">
           <button
             type="button"
             onClick={onBack}

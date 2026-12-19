@@ -94,29 +94,42 @@ export const LOCAL_HF_PRESETS: LocalHfModelPreset[] = [
     webgpuDtype: 'q4f16',
   },
   {
-    id: 'onnx-community/SmolVLM-500M-Instruct',
-    label: 'SmolVLM 500M Instruct',
-    modality: 'vision',
-    architecture: 'smolvlm',
-    task: 'image-text-to-text',
-    sizeLabel: '~420 MB (Vision VLM)',
-    summary: 'Compact on-device vision-language model for reading diagrams, graphs, handwritten equations, and scanned PDF pages privately.',
-    wasmDtype: 'q4',
-    webgpuDtype: 'q4f16',
-    visionRecommended: true,
-  },
-  {
     id: 'onnx-community/Florence-2-base-ft',
     label: 'Florence-2 Base (OCR)',
     modality: 'vision',
     architecture: 'florence2',
     task: 'image-text-to-text',
     sizeLabel: '~280 MB (OCR & Caption)',
-    summary: 'Lightweight Microsoft vision foundation model tuned for fast OCR text extraction and detailed diagram captions offline.',
+    summary: 'Recommended on-device Microsoft vision model for fast OCR text extraction, equation reading, and detailed diagram captions privately.',
+    wasmDtype: 'q4',
+    webgpuDtype: 'fp16',
+    visionRecommended: true,
+  },
+  {
+    id: 'onnx-community/Florence-2-base',
+    label: 'Florence-2 Base (General)',
+    modality: 'vision',
+    architecture: 'florence2',
+    task: 'image-text-to-text',
+    sizeLabel: '~280 MB (Vision & Caption)',
+    summary: 'Public general-purpose Florence-2 ONNX vision checkpoint for diagrams, graphs, and scanned worksheet pages offline.',
     wasmDtype: 'q4',
     webgpuDtype: 'fp16',
   },
 ];
+
+const RETIRED_VISION_MODEL_MAP: Record<string, string> = {
+  'onnx-community/smolvlm-500m-instruct': 'onnx-community/Florence-2-base-ft',
+  'onnx-community/smolvlm-256m-instruct': 'onnx-community/Florence-2-base-ft',
+  'onnx-community/smolvlm2-256m-video-instruct-onnx': 'onnx-community/Florence-2-base-ft',
+  'onnx-community/smolvlm2-500m-video-instruct-onnx': 'onnx-community/Florence-2-base-ft',
+};
+
+export function migrateVisionModelId(modelId: string): string {
+  const trimmed = (modelId || '').trim();
+  if (!trimmed) return 'onnx-community/Florence-2-base-ft';
+  return RETIRED_VISION_MODEL_MAP[trimmed.toLowerCase()] ?? trimmed;
+}
 
 export const LOCAL_TEXT_PRESETS = LOCAL_HF_PRESETS.filter((p) => p.modality === 'text');
 export const LOCAL_VISION_PRESETS = LOCAL_HF_PRESETS.filter((p) => p.modality === 'vision');
@@ -335,8 +348,8 @@ export function formatChatForSeq2Seq(messages: ChatTurn[], maxTurns = 6): string
 
 export const FEATURED_OFFLINE_MODEL_IDS = [
   'onnx-community/Qwen2.5-0.5B-Instruct',
-  'onnx-community/SmolVLM-500M-Instruct',
   'onnx-community/Florence-2-base-ft',
+  'onnx-community/Florence-2-base',
 ] as const;
 
 export interface OfflineModelCacheEntry {

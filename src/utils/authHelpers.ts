@@ -28,6 +28,7 @@ export const BLUEPRINT_LIMITS = {
 export const WORKSPACE_PRIMARY_DOC_ID = 'primary';
 
 export type AuthProviderKind = 'password' | 'google.com' | 'other';
+export type UiAuthProviderKind = 'password' | 'google.com' | 'microsoft.com' | 'other';
 
 export interface MinimalAuthUser {
   uid?: string | null;
@@ -96,6 +97,14 @@ export function detectAuthProvider(user: MinimalAuthUser | null | undefined): Au
   return 'other';
 }
 
+export function detectUiAuthProvider(user: MinimalAuthUser | null | undefined): UiAuthProviderKind {
+  const providers = user?.providerData ?? [];
+  if (providers.some((p) => p?.providerId === 'google.com')) return 'google.com';
+  if (providers.some((p) => p?.providerId === 'microsoft.com')) return 'microsoft.com';
+  if (providers.some((p) => p?.providerId === 'password')) return 'password';
+  return 'other';
+}
+
 export function isUserEmailVerified(user: MinimalAuthUser | null | undefined): boolean {
   if (!user) return false;
   if (user.emailVerified === true) return true;
@@ -128,7 +137,7 @@ export function formatFirebaseAuthError(error: unknown, fallback = 'Authenticati
     case 'auth/too-many-requests':
       return 'Too many attempts right now. Wait a minute and try again.';
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in is not enabled yet in Firebase Console (Authentication → Sign-in method → Email/Password).';
+      return 'This sign-in provider is not enabled yet in Firebase Console (Authentication → Sign-in method). Enable Email/Password, Google, or Microsoft there.';
     case 'auth/unauthorized-domain':
       return 'This domain is not authorized for Firebase sign-in yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.';
     case 'auth/popup-closed-by-user':

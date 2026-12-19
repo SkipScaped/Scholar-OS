@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  Cpu,
+  Download,
+  ExternalLink,
   FileCode2,
   FilePlus2,
   FileText,
@@ -11,7 +14,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { ScholarState } from '../../utils/storage';
+import type { ScholarState, VfsFile } from '../../utils/storage';
+import {
+  decodeBase64ToBytes,
+  formatBytesCompact,
+  inspectWindowsExecutable,
+  mapExtToVfsExt,
+  quickCheckRustSyntax,
+  type PeHeaderInfo,
+} from '../../utils/osRuntime';
 import {
   basenameOf,
   createDefaultCodeFiles,
@@ -132,6 +143,13 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
   const [checkBanner, setCheckBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [previewRevision, setPreviewRevision] = useState(0);
+  const [vscodeOpen, setVscodeOpen] = useState(false);
+  const [inspectedExe, setInspectedExe] = useState<{ file: VfsFile; info: PeHeaderInfo } | null>(null);
+
+  const downloadsFiles = useMemo(
+    () => state.vfsFiles.filter((f) => f.folderId === 'folder-downloads' && !f.trashed),
+    [state.vfsFiles],
+  );
 
   const [cwd, setCwd] = useState('');
   const [termInput, setTermInput] = useState('');
@@ -221,6 +239,7 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
     : activeFile?.language ?? detectCodeLanguage(activePath);
   const isSsFile = Boolean(activeFile && (activeFile.path.endsWith('.ss') || activeFile.language === 'scholarscript'));
   const isQntFile = Boolean(activeFile && (activeFile.path.endsWith('.qnt') || activeFile.language === 'quanta'));
+  const isRsFile = Boolean(activeFile && (activeFile.path.endsWith('.rs') || activeFile.language === 'rust'));
 
   const handleCodeChange = (next: string) => {
     if (!activeFile) return;
@@ -338,6 +357,44 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
     }
   };
 
+  const handleCheckRs = () => {
+    if (!activeFile) return;
+    const check = quickCheckRustSyntax(activeCode);
+    if (check.ok) {
+      setCheckBanner({
+        ok: true,
+        text: `${basenameOf(activeFile.path)}: braces/strings OK (run local rustc/cargo for full borrow-check)`,
+      });
+    } else {
+      setCheckBanner({ ok: false, text: check.issues.join(' · ') });
+    }
+  };
+
+  const inspectDownloadAsExe = useCallback((file: VfsFile) => {
+    let info: PeHeaderInfo;
+    if (file.dataUrl && file.dataUrl.includes(',')) {
+      const b64 = file.dataUrl.split(',')[1] || '';
+      info = inspectWindowsExecutable(decodeBase64ToBytes(b64), file.name);
+    } else {
+      // Fallback: parse metadata note saved with larger executables
+      info = {
+        isValidPe: /\.exe$/i.test(file.name),
+        format: 'Stored in OS /Downloads',
+        architecture: 'Saved metadata only (>1.5 MB binary)',
+        subsystem: 'Windows Executable',
+        sections: [],
+        timestampUnix: 0,
+        wineCommand: `wine ~/Downloads/${file.name}`,
+        notes:
+          file.content ||
+          'Binary exceeds inline PE storage cap. Keep it in /Downloads or export to Linux and launch via Wine/Bottles.',
+      };
+    }
+    setInspectedExe({ file, info });
+    setVscodeOpen(false);
+    setPreviewPath(null);
+  }, []);
+
   const handleOpenQuantaTemplate = (filename: string, code: string) => {
     const cleaned = sanitizeWorkspacePath(filename);
     if (!cleaned) return;
@@ -443,6 +500,15 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
       pendingSyncKeys,
       todayHealthLog: state.healthLogs[todayKey],
       healthGoals: state.healthGoals,
+      downloads: downloadsFiles.map((f) => ({
+        id: f.id,
+        name: f.name,
+        sizeBytes: f.sizeBytes,
+        content: f.content,
+        mimeType: f.mimeType,
+        ext: f.ext,
+        dataUrl: f.dataUrl,
+      })),
     });
 
     if (res.clear) {
@@ -469,6 +535,86 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
       openFile(res.runSsPath);
       setPreviewPath(res.runSsPath);
       setPreviewRevision((r) => r + 1);
+    }
+    if (res.openVscodePanel) {
+      setVscodeOpen(true);
+      setInspectedExe(null);
+      setPreviewPath(null);
+    }
+    if (res.inspectExeId) {
+      const target = downloadsFiles.find((d) => d.id === res.inspectExeId);
+      if (target) {
+        inspectDownloadAsExe(target);
+      }
+    }
+
+    if (res.asyncDownloadUrl) {
+      setTermBusy(true);
+      try {
+        const dlRes = await fetch('/api/browser/download', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: res.asyncDownloadUrl }),
+        });
+        const data = (await dlRes.json()) as {
+          url?: string;
+          filename?: string;
+          mimeType?: string;
+          sizeBytes?: number;
+          sha256?: string;
+          isText?: boolean;
+          textContent?: string | null;
+          base64?: string | null;
+          peHeader?: {
+            isValidPe: boolean;
+            format: string;
+            architecture: string;
+            subsystem: string;
+            sections: string[];
+          } | null;
+          error?: string;
+        };
+        if (!dlRes.ok || !data.filename) {
+          throw new Error(data.error || 'Download failed');
+        }
+        const newFile: VfsFile = {
+          id: `vfs-dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          folderId: 'folder-downloads',
+          name: data.filename,
+          ext: mapExtToVfsExt(data.filename),
+          mimeType: data.mimeType || 'application/octet-stream',
+          content: data.isText
+            ? data.textContent || ''
+            : data.peHeader
+            ? `PE Executable: ${data.peHeader.format} · ${data.peHeader.architecture} · ${data.peHeader.subsystem}\nSections: ${data.peHeader.sections.join(', ') || 'none'}\nSHA-256: ${data.sha256}\nSource: ${data.url}\nWine launch: wine ~/Downloads/${data.filename}`
+            : `Downloaded inside Scholar OS /Downloads\nSource: ${data.url}\nSize: ${formatBytesCompact(data.sizeBytes || 0)}\nSHA-256: ${data.sha256}`,
+          dataUrl: data.base64 ? `data:${data.mimeType || 'application/octet-stream'};base64,${data.base64}` : undefined,
+          sizeBytes: data.sizeBytes || 0,
+          trashed: false,
+          updatedAt: new Date().toISOString(),
+        };
+        updateState((prev) => ({
+          ...prev,
+          vfsFiles: [newFile, ...prev.vfsFiles],
+          updatedAt: new Date().toISOString(),
+        }));
+        appendLines([
+          { text: `✓ Saved to /Downloads/${data.filename} (${formatBytesCompact(data.sizeBytes || 0)})`, tone: 'success' },
+          { text: `  SHA-256: ${(data.sha256 || '').slice(0, 24)}…`, tone: 'muted' },
+        ]);
+        if (data.peHeader?.isValidPe) {
+          appendLines([
+            { text: `  PE Header: ${data.peHeader.format} · ${data.peHeader.architecture} · ${data.peHeader.subsystem}`, tone: 'accent' },
+            { text: `  Linux launch: wine ~/Downloads/${data.filename}`, tone: 'muted' },
+          ]);
+        }
+      } catch (err) {
+        appendLines([
+          { text: err instanceof Error ? err.message : 'Download failed.', tone: 'error' },
+        ]);
+      } finally {
+        setTermBusy(false);
+      }
     }
 
     if (res.asyncAiPrompt) {
@@ -604,6 +750,25 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
               )}
             </>
           )}
+          {isRsFile && activeFile && (
+            <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={handleCheckRs}>
+              <CheckCircle2 className="h-3.5 w-3.5 text-amber-400" />
+              Check .rs
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 gap-1 px-2 text-xs"
+            onClick={() => {
+              setVscodeOpen((v) => !v);
+              setInspectedExe(null);
+            }}
+            title="Open VS Code Web launcher"
+          >
+            <ExternalLink className="h-3.5 w-3.5 text-sky-400" />
+            VS Code
+          </Button>
           <select
             aria-label="Open Quanta template"
             defaultValue=""
@@ -692,6 +857,59 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
                   </div>
                 );
               })}
+
+              {downloadsFiles.length > 0 && (
+                <div className="pt-3">
+                  <div className="px-2 pb-1 text-[10px] font-medium uppercase tracking-wider text-sky-400 flex items-center gap-1">
+                    <Download className="h-3 w-3" />
+                    OS /Downloads ({downloadsFiles.length})
+                  </div>
+                  {downloadsFiles.slice(0, 12).map((dl) => {
+                    const isExe = /\.(exe|msi|dll)$/i.test(dl.name);
+                    return (
+                      <button
+                        key={dl.id}
+                        type="button"
+                        onClick={() => {
+                          if (isExe) {
+                            inspectDownloadAsExe(dl);
+                          } else {
+                            // Import text/code download into workspace tab for editing
+                            const rel = sanitizeWorkspacePath(`downloads/${dl.name}`);
+                            const existing = files.find((f) => f.path === rel);
+                            if (!existing) {
+                              const nextFile: CodeWorkspaceFile = {
+                                id: `code-dl-${dl.id}`,
+                                path: rel,
+                                name: dl.name,
+                                language: detectCodeLanguage(dl.name),
+                                content: dl.content || '',
+                                updatedAt: dl.updatedAt,
+                              };
+                              updateState((prev) => ({
+                                ...prev,
+                                codeFiles: [nextFile, ...prev.codeFiles],
+                              }));
+                            }
+                            openFile(rel);
+                          }
+                        }}
+                        className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs text-slate-300 hover:bg-white/10"
+                      >
+                        {isExe ? (
+                          <Cpu className="h-3 w-3 shrink-0 text-amber-400" />
+                        ) : (
+                          <Download className="h-3 w-3 shrink-0 text-sky-400" />
+                        )}
+                        <span className="truncate flex-1">{dl.name}</span>
+                        <span className="text-[9px] text-slate-500 shrink-0">
+                          {isExe ? 'EXE' : formatBytesCompact(dl.sizeBytes)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {state.notes.length > 0 && (
                 <div className="pt-3">
@@ -795,6 +1013,96 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
                 </div>
               )}
             </div>
+
+            {/* EXE PE32/PE32+ Inspector Drawer */}
+            {inspectedExe && (
+              <div className="flex w-[340px] shrink-0 flex-col border-l border-white/10 bg-slate-950/85 p-3.5 text-xs overflow-y-auto space-y-3">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                  <span className="font-semibold text-amber-300 flex items-center gap-1.5 truncate">
+                    <Cpu className="h-4 w-4 shrink-0" />
+                    EXE Inspector
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setInspectedExe(null)}
+                    className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                    aria-label="Close EXE inspector"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="space-y-1">
+                  <p className="font-mono font-bold text-white break-all">{inspectedExe.file.name}</p>
+                  <p className="text-[11px] text-slate-400">
+                    {formatBytesCompact(inspectedExe.file.sizeBytes)} · Stored inside OS /Downloads
+                  </p>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-slate-900/80 p-2.5 space-y-1 font-mono text-[11px]">
+                  <p><span className="text-slate-400">Valid PE:</span> {inspectedExe.info.isValidPe ? 'Yes' : 'No'}</p>
+                  <p><span className="text-slate-400">Format:</span> {inspectedExe.info.format}</p>
+                  <p><span className="text-slate-400">Arch:</span> {inspectedExe.info.architecture}</p>
+                  <p><span className="text-slate-400">Subsystem:</span> {inspectedExe.info.subsystem}</p>
+                  {inspectedExe.info.sections.length > 0 && (
+                    <p><span className="text-slate-400">Sections:</span> {inspectedExe.info.sections.join(', ')}</p>
+                  )}
+                </div>
+                <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-2.5 space-y-1">
+                  <p className="font-semibold text-sky-300 text-[11px]">Linux / Wine Launch Command</p>
+                  <code className="block font-mono text-[11px] text-white break-all">
+                    {inspectedExe.info.wineCommand}
+                  </code>
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  {inspectedExe.info.notes}
+                </p>
+              </div>
+            )}
+
+            {/* VS Code Web Launcher Drawer */}
+            {vscodeOpen && (
+              <div className="flex w-[340px] shrink-0 flex-col border-l border-white/10 bg-slate-950/85 p-3.5 text-xs overflow-y-auto space-y-3">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                  <span className="font-semibold text-sky-300">VS Code Integration</span>
+                  <button
+                    type="button"
+                    onClick={() => setVscodeOpen(false)}
+                    className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                    aria-label="Close VS Code panel"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-300">
+                  Scholar Code runs locally with tabs, syntax highlighting (TypeScript, Python, Rust, Shell, Quanta, ScholarScript), and the integrated Linux-style terminal — zero internet needed.
+                </p>
+                <div className="space-y-2">
+                  <a
+                    href="https://vscode.dev/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-600 py-2 font-medium text-white hover:bg-sky-700"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Launch VS Code for Web (vscode.dev)
+                  </a>
+                  <a
+                    href="https://github.dev/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 py-2 font-medium text-slate-200 hover:bg-white/10"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open GitHub.dev
+                  </a>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-slate-900/70 p-2.5 text-[11px] text-slate-400 space-y-1">
+                  <p className="font-semibold text-slate-200">Note on embedded VS Code</p>
+                  <p>
+                    Microsoft blocks embedding <code className="font-mono">vscode.dev</code> inside third-party iframes. Use the button above to open the full editor, or keep coding offline right here in Scholar Code.
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Split Live ScholarScript Runner */}
             {previewPath && (

@@ -92,10 +92,16 @@ function createCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRendering
   return [canvas, ctx];
 }
 
-function finalizeTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1, isColor = true): THREE.CanvasTexture {
+function finalizeTexture(
+  canvas: HTMLCanvasElement,
+  repeatX = 1,
+  repeatY = 1,
+  isColor = true,
+  anisotropy = 8,
+): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = anisotropy;
   if (repeatX !== 1 || repeatY !== 1) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -105,19 +111,31 @@ function finalizeTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1, is
   return tex;
 }
 
-export function createBenchTexture(): THREE.CanvasTexture {
+export function createBenchTexture(anisotropy = 8): THREE.CanvasTexture {
   const [c, ctx] = createCanvas(512, 512);
-  ctx.fillStyle = '#1c2432';
+  ctx.fillStyle = '#182130';
   ctx.fillRect(0, 0, 512, 512);
-  // Subtle phenolic lab-bench micro-grain
-  for (let i = 0; i < 2400; i++) {
-    const x = (i * 73) % 512;
+
+  // Subtle tile-to-tile tonal variation for realistic phenolic lab bench panels
+  for (let ty = 0; ty < 4; ty++) {
+    for (let tx = 0; tx < 4; tx++) {
+      const lum = (tx * 3 + ty * 5) % 3;
+      ctx.fillStyle =
+        lum === 0 ? 'rgba(255,255,255,0.018)' : lum === 1 ? 'rgba(0,0,0,0.03)' : 'rgba(148,163,184,0.012)';
+      ctx.fillRect(tx * 128 + 2, ty * 128 + 2, 124, 124);
+    }
+  }
+
+  // Fine mineral phenolic micro-grain
+  for (let i = 0; i < 3600; i++) {
+    const x = (i * 73 + (i % 13) * 19) % 512;
     const y = (i * 197 + Math.floor(i / 7) * 31) % 512;
-    const shade = i % 2 === 0 ? 'rgba(255,255,255,0.024)' : 'rgba(0,0,0,0.08)';
+    const shade = i % 3 === 0 ? 'rgba(255,255,255,0.028)' : 'rgba(2,6,23,0.12)';
     ctx.fillStyle = shade;
     ctx.fillRect(x, y, 2, 2);
   }
-  // Fine calibration grid
+
+  // Crisp precision calibration grid
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
   ctx.lineWidth = 1;
   for (let p = 0; p <= 512; p += 32) {
@@ -130,7 +148,7 @@ export function createBenchTexture(): THREE.CanvasTexture {
     ctx.lineTo(512, p);
     ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
   ctx.lineWidth = 1.5;
   for (let p = 0; p <= 512; p += 128) {
     ctx.beginPath();
@@ -142,18 +160,184 @@ export function createBenchTexture(): THREE.CanvasTexture {
     ctx.lineTo(512, p);
     ctx.stroke();
   }
-  return finalizeTexture(c, 5, 5, true);
+  // Engraved crosshair ticks at tile intersections
+  ctx.strokeStyle = 'rgba(125, 211, 252, 0.28)';
+  ctx.lineWidth = 2;
+  for (let ty = 0; ty <= 512; ty += 128) {
+    for (let tx = 0; tx <= 512; tx += 128) {
+      ctx.beginPath();
+      ctx.moveTo(tx - 6, ty);
+      ctx.lineTo(tx + 6, ty);
+      ctx.moveTo(tx, ty - 6);
+      ctx.lineTo(tx, ty + 6);
+      ctx.stroke();
+    }
+  }
+  return finalizeTexture(c, 5, 5, true, anisotropy);
+}
+
+export function createBenchRoughnessTexture(anisotropy = 8): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(512, 512);
+  // Base satin resin finish (~0.48 roughness -> gray 122)
+  ctx.fillStyle = '#7a7a7a';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle brushed roughness variance across tiles
+  for (let ty = 0; ty < 4; ty++) {
+    for (let tx = 0; tx < 4; tx++) {
+      const shade = 104 + ((tx * 17 + ty * 29) % 34);
+      ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+      ctx.fillRect(tx * 128 + 3, ty * 128 + 3, 122, 122);
+    }
+  }
+  // Matte micro-specks
+  for (let i = 0; i < 2400; i++) {
+    const x = (i * 89) % 512;
+    const y = (i * 151 + Math.floor(i / 5) * 17) % 512;
+    const v = i % 2 === 0 ? 156 : 92;
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+  // Deeply matte etched tile seams & grid grooves
+  ctx.strokeStyle = '#e0e0e0';
+  ctx.lineWidth = 3;
+  for (let p = 0; p <= 512; p += 128) {
+    ctx.beginPath();
+    ctx.moveTo(p, 0);
+    ctx.lineTo(p, 512);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, p);
+    ctx.lineTo(512, p);
+    ctx.stroke();
+  }
+  return finalizeTexture(c, 5, 5, false, anisotropy);
+}
+
+export function createSoftParticleTexture(): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(64, 64);
+  const grad = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(224, 242, 254, 0.95)');
+  grad.addColorStop(0.35, 'rgba(125, 211, 252, 0.35)');
+  grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  return finalizeTexture(c, 1, 1, true, 1);
+}
+
+export function createStudioBackdropDome(
+  topHex = 0x070d1c,
+  midHex = 0x111c33,
+  horizonHex = 0x1b2b44,
+): { mesh: THREE.Mesh; uniforms: { uTop: { value: THREE.Color }; uMid: { value: THREE.Color }; uHorizon: { value: THREE.Color } }; dispose: () => void } {
+  const geo = new THREE.SphereGeometry(42, 32, 20);
+  const uniforms = {
+    uTop: { value: new THREE.Color(topHex) },
+    uMid: { value: new THREE.Color(midHex) },
+    uHorizon: { value: new THREE.Color(horizonHex) },
+  };
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms,
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTop;
+      uniform vec3 uMid;
+      uniform vec3 uHorizon;
+      varying vec3 vWorldPos;
+      void main() {
+        float h = clamp(normalize(vWorldPos).y, 0.0, 1.0);
+        vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.28, h));
+        col = mix(col, uTop, smoothstep(0.22, 0.88, h));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'studioBackdropDome';
+  mesh.frustumCulled = false;
+  return {
+    mesh,
+    uniforms,
+    dispose: () => {
+      geo.dispose();
+      mat.dispose();
+    },
+  };
+}
+
+export function createStudioStageFrame(mats: SharedLabMaterials): { group: THREE.Group; dispose: () => void } {
+  const group = new THREE.Group();
+  const geos: THREE.BufferGeometry[] = [];
+  const extraMats: THREE.Material[] = [];
+
+  // Subtle recessed octagonal/circular anodized calibration ring flush on the bench
+  const outerRingGeo = new THREE.RingGeometry(4.15, 4.38, 64);
+  outerRingGeo.rotateX(-Math.PI / 2);
+  const outerRingMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.45,
+    roughness: 0.35,
+    metalness: 0.6,
+    transparent: true,
+    opacity: 0.38,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
+  outerRing.position.y = 0.012;
+  group.add(outerRing);
+  geos.push(outerRingGeo);
+  extraMats.push(outerRingMat);
+
+  // Satin brushed bevel rim
+  const rimGeo = new THREE.TorusGeometry(4.42, 0.032, 10, 80);
+  rimGeo.rotateX(Math.PI / 2);
+  const rim = new THREE.Mesh(rimGeo, mats.anodizedSlate);
+  rim.position.y = 0.022;
+  rim.receiveShadow = true;
+  group.add(rim);
+  geos.push(rimGeo);
+
+  // Four precision brass anchor bolts around the perimeter
+  const boltGeo = new THREE.CylinderGeometry(0.065, 0.075, 0.045, 6);
+  geos.push(boltGeo);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const bolt = new THREE.Mesh(boltGeo, i % 2 === 0 ? mats.brass : mats.chrome);
+    bolt.position.set(Math.cos(a) * 4.42, 0.032, Math.sin(a) * 4.42);
+    bolt.castShadow = true;
+    group.add(bolt);
+  }
+
+  return {
+    group,
+    dispose: () => {
+      geos.forEach((g) => g.dispose());
+      extraMats.forEach((m) => m.dispose());
+    },
+  };
 }
 
 export function createContactShadowTexture(): THREE.CanvasTexture {
   const [c, ctx] = createCanvas(256, 256);
-  const grad = ctx.createRadialGradient(128, 128, 18, 128, 128, 124);
-  grad.addColorStop(0, 'rgba(2, 6, 23, 0.56)');
-  grad.addColorStop(0.5, 'rgba(2, 6, 23, 0.24)');
+  const grad = ctx.createRadialGradient(128, 128, 16, 128, 128, 124);
+  grad.addColorStop(0, 'rgba(2, 6, 23, 0.68)');
+  grad.addColorStop(0.45, 'rgba(2, 6, 23, 0.30)');
   grad.addColorStop(1, 'rgba(2, 6, 23, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
-  return finalizeTexture(c, 1, 1, true);
+  return finalizeTexture(c, 1, 1, true, 1);
 }
 
 function createBuretteScaleTexture(): THREE.CanvasTexture {
@@ -416,31 +600,88 @@ function createTextPlateTexture(top: string, sub: string, accent = '#38bdf8'): T
 }
 
 export function createSharedMaterials(isSoftwareGl: boolean): SharedLabMaterials {
-  const chrome = new THREE.MeshStandardMaterial({ color: 0xdbe4ee, metalness: 0.9, roughness: 0.16 });
-  const brass = new THREE.MeshStandardMaterial({ color: 0xd4a24c, metalness: 0.85, roughness: 0.24 });
-  const castIron = new THREE.MeshStandardMaterial({ color: 0x263042, metalness: 0.45, roughness: 0.72 });
-  const darkRubber = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.05, roughness: 0.88 });
-  const anodizedSlate = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.38 });
-  const porcelain = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.02, roughness: 0.22 });
-  const copper = new THREE.MeshStandardMaterial({ color: 0xc87544, metalness: 0.88, roughness: 0.24 });
+  const chrome = new THREE.MeshPhysicalMaterial({
+    color: 0xe6edf5,
+    metalness: 0.96,
+    roughness: 0.13,
+    clearcoat: 0.4,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.35,
+    ...(isSoftwareGl ? {} : { anisotropy: 0.72, anisotropyRotation: Math.PI / 2 }),
+  });
+  const brass = new THREE.MeshPhysicalMaterial({
+    color: 0xd9a84f,
+    metalness: 0.92,
+    roughness: 0.2,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.14,
+    envMapIntensity: 1.3,
+    ...(isSoftwareGl ? {} : { anisotropy: 0.65 }),
+  });
+  const castIron = new THREE.MeshStandardMaterial({
+    color: 0x222c3d,
+    metalness: 0.48,
+    roughness: 0.74,
+    envMapIntensity: 0.95,
+  });
+  const darkRubber = new THREE.MeshStandardMaterial({
+    color: 0x101725,
+    metalness: 0.04,
+    roughness: 0.9,
+  });
+  const anodizedSlate = new THREE.MeshPhysicalMaterial({
+    color: 0x2d3b50,
+    metalness: 0.62,
+    roughness: 0.32,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 1.15,
+  });
+  const porcelain = new THREE.MeshPhysicalMaterial({
+    color: 0xf4f7fb,
+    metalness: 0.02,
+    roughness: 0.18,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.15,
+  });
+  const copper = new THREE.MeshPhysicalMaterial({
+    color: 0xd17946,
+    metalness: 0.93,
+    roughness: 0.2,
+    clearcoat: 0.3,
+    clearcoatRoughness: 0.15,
+    envMapIntensity: 1.35,
+    ...(isSoftwareGl ? {} : { anisotropy: 0.6 }),
+  });
   const glass = new THREE.MeshPhysicalMaterial({
-    color: 0xe0f2fe,
+    color: 0xe6f5ff,
     metalness: 0.0,
-    roughness: 0.06,
-    ior: 1.5,
+    roughness: 0.04,
+    ior: 1.52,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    transmission: isSoftwareGl ? 0 : 0.86,
-    thickness: isSoftwareGl ? 0 : 0.35,
+    clearcoatRoughness: 0.03,
+    specularIntensity: 1.0,
+    envMapIntensity: 1.55,
+    transmission: isSoftwareGl ? 0 : 0.9,
+    thickness: isSoftwareGl ? 0 : 0.45,
+    attenuationColor: new THREE.Color(0xdbeafe),
+    attenuationDistance: 2.2,
     transparent: true,
     opacity: isSoftwareGl ? 0.32 : 1.0,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const redPlastic = new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.08, roughness: 0.35 });
-  const blackWire = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.1, roughness: 0.5 });
-  const wood = new THREE.MeshStandardMaterial({ color: 0x7c4f2b, metalness: 0.05, roughness: 0.68 });
-  const graphite = new THREE.MeshStandardMaterial({ color: 0x374151, metalness: 0.35, roughness: 0.65 });
+  const redPlastic = new THREE.MeshPhysicalMaterial({
+    color: 0xe11d48,
+    metalness: 0.06,
+    roughness: 0.28,
+    clearcoat: 0.7,
+    clearcoatRoughness: 0.12,
+  });
+  const blackWire = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.12, roughness: 0.48 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x85552f, metalness: 0.04, roughness: 0.66 });
+  const graphite = new THREE.MeshStandardMaterial({ color: 0x3b4452, metalness: 0.42, roughness: 0.58 });
 
   const all = [
     chrome, brass, castIron, darkRubber, anodizedSlate, porcelain, copper, glass, redPlastic, blackWire, wood, graphite,
