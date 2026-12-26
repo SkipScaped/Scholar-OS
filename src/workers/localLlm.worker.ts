@@ -2,6 +2,7 @@ import {
   aggregateDownloadProgress,
   formatChatForSeq2Seq,
   formatMegabytes,
+  migrateVisionModelId,
   resolveModelPreset,
   type ChatTurn,
   type FileDownloadEntry,
@@ -579,7 +580,7 @@ async function loadPipeline(
   offlineOnly = false,
   maxThreads?: number,
 ) {
-  const preset = resolveModelPreset(modelId);
+  const preset = resolveModelPreset(migrateVisionModelId(modelId));
   if (isModelAlreadyReady(preset, preferredDevice)) {
     post({
       type: 'ready',
@@ -736,6 +737,11 @@ async function loadPipeline(
         const reason = err instanceof Error ? err.message : String(err);
         const tag = `${localOnly ? 'cache' : attempt.device.toUpperCase()}/${attempt.dtype}`;
         attemptErrors.push(`${tag}: ${reason}`);
+        if (!localOnly && /unauthorized|401|gated|repository not found|404/i.test(reason)) {
+          throw new Error(
+            `${preset.label} is unavailable on Hugging Face (${reason}). Choose another public ONNX preset or use Cloud API (Gemini).`,
+          );
+        }
       }
     }
   }

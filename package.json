@@ -13,10 +13,14 @@
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
+    "@monaco-editor/react": "^4.7.0",
     "dotenv": "^17.2.3",
     "drizzle-orm": "^0.45.4",
     "express": "^4.21.2",
     "firebase-admin": "^14.6.0",
+    "lenis": "^1.3.32",
+    "mp4-muxer": "^5.2.2",
+    "msedge-tts": "^2.1.1",
     "pg": "^8.23.1"
   },
   "devDependencies": {

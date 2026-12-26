@@ -1,36 +1,77 @@
-# Scholar OS (`O Level Scholar OS`)
+# Scholar OS
 
-An offline-first desktop study workspace built for **all boards, curricula, and universities worldwide** — combining cloud & on-device AI, a tabbed code IDE & integrated terminal, an in-OS browser with vertical tabs & downloads vault, universal offline document viewing, and interactive 2D/3D STEM labs inside a single browser OS shell.
+**A free, offline-first web OS and installable mobile PWA built by students, for students — and ready for teachers and classrooms.**
 
-Created by **Muhammad Aaliyan Adnan**.
+![Access](https://img.shields.io/badge/Access-100%25%20Free-2BA676?style=flat-square)
+![Platform](https://img.shields.io/badge/Platform-Web%20OS%20%2B%20Mobile%20PWA-2370E8?style=flat-square)
+![Audience](https://img.shields.io/badge/Built%20For-Students%20%26%20Teachers-D9531E?style=flat-square)
+![Offline](https://img.shields.io/badge/Storage-IndexedDB%20Offline--First-0A0A0A?style=flat-square)
+![Stack](https://img.shields.io/badge/Stack-React%2019%20%C2%B7%20TypeScript%20%C2%B7%20Vite%20%C2%B7%20Express-6366F1?style=flat-square)
+
+> Created by **Muhammad Aaliyan Adnan** · **Zero paywalls. No license keys required. Works offline after load.**
 
 ---
 
-## Key Features
+## Why Scholar OS?
 
-### AI & Models
-- **Multi-provider Cloud AI (server-proxied):** Gemini (including Gemini Helium & Gemini 4 Hydrogen via the Interactions API), Claude, Groq, OpenRouter, and OpenAI-compatible HTTPS endpoints.
-- **Offline On-Device AI:** Runs quantized weights locally via WebGPU or CPU (WASM) with persistent, version-independent browser cache storage (`Qwen2.5-0.5B-Instruct`, `Florence-2-base-ft` OCR, `Florence-2-base` vision).
-- **Custom Local PyTorch Server (optional):** Connect your own local inference endpoint via `ml/local_inference_server.py`.
+Students bounce between scattered PDFs, broken links, chat groups, note apps, simulators, and coding tools. Teachers juggle attendance sheets, rubrics, unmoderated group chats, and shared resources.
 
-### Scholar Code & Terminal
-- **Tabbed IDE** supporting **Quanta (`.qnt`)**, **ScholarScript (`.ss`)**, **Rust (`.rs`)**, **Shell (`.sh`)**, and general code/markdown/JSON files with syntax highlighting and quick Rust delimiter checking.
-- **Integrated Linux-Compat & Rust Terminal** with POSIX-style commands (`uname -a`, `whoami`, `hostname`, `env`, `df`, `mkdir`, `cp`, `mv`, `grep`, `head`, `tail`, `wc`, `find`), `downloads`, `wget`/`curl` (routed into OS `/Downloads`), `cargo new`/`cargo check`, `rustc`, `exe`/`wine`, `code <file>`, and `vscode`.
-- **`.exe` (PE32 / PE32+) Header Inspector:** Read-only binary header parser displaying format, architecture, GUI/CLI subsystem, section names, and a copyable `wine` launch command (never executes untrusted binaries in the browser).
-- **VS Code Web Launcher:** Quick drawer linking to `vscode.dev` / `github.dev` (Microsoft blocks embedding `vscode.dev` in iframes).
+**Scholar OS** brings everything into one calm, fast, **free** workspace that automatically adapts to your screen:
 
-### Scholar Browser & In-OS Downloads Vault
-- **Vertical & Horizontal Tabs**, pinning, tab filtering, persistent tab sessions, date-grouped history, bookmarks, and fuzzy omnibox autocomplete.
-- **Privacy Shield:** Strips common tracking query parameters (`utm_*`, `fbclid`, `gclid`, `msclkid`, etc.) before navigation.
-- **Structured Reader View:** Clean article extraction with theme controls, font switching, in-page find, and one-click AI Digest / Save to Finder.
-- **Google & Microsoft Sign-In** via Firebase Authentication.
-- **In-OS Downloads Vault (`/Downloads`):** Browser downloads (via the **Download** button or direct downloadable links) and terminal `wget`/`curl` calls route through `/api/browser/download` with SHA-256 checksums and stay inside Scholar OS IndexedDB storage — visible in **Finder**, **Scholar Browser** (**Files** tab), and **Scholar Code**.
+- **On Desktop & Laptop (`≥ 768px`):** A full macOS-style **Web OS** with windowed apps, Spotlight search, Dock, Control Center, and an optional single-window **Desktop App Rail**.
+- **On Phones (`< 768px`):** **Scholar Pocket** — a completely separate, touch-first **5-tab mobile PWA** (`Today`, `Papers`, `AI Tutor`, `Campus`, `More`) designed to install right onto your Android or iOS home screen.
 
-### STEM Labs, Study Tools & Universal Finder
-- **3D Lab Studio** (Three.js PBR lighting, presets, dust motes, bloom) and **2D Motion Lab** (kinematics, optics, Snell's law, vector fields, keyframed timeline).
-- **Graphing Calculator**, **STEM Tools**, **STEM Shorts**, **Scholar Arcade**, and **Scholar App Store** (`.ss` mini-apps).
-- **Notes Vault**, **Workbook / Mistake Log**, **Study-Maxer** (spaced repetition / focus), **Compass**, **Health**, **Google Maps**, and **Scholar Hub**.
-- **Universal Offline Finder** previewing PDF, DOCX, PPTX, XLSX, CSV, JSON, code, images, audio, video, and ZIP archives directly in local IndexedDB storage.
+---
+
+## Built for Students
+
+- **All 9 Core Exam Tracks + 103 Global Boards & 10,000+ Universities**
+  - **O Level (CAIE)** · **Matric (SSC / BISE & FBISE)** · **FSc (HSSC)** · **ICom** · **Pakistani Universities (VU, NUST NET, MDCAT, FAST, COMSATS)** · **AS & A Level** · **IAL (Edexcel)** · **IGCSE** · **Pearson Edexcel**
+- **Past Papers Hub & Instant PDF Finder:** Subject-code quick links, Pakistani BISE/FBISE portals, bookmarked archives, and one-tap PDF search.
+- **Multi-Model & Offline AI Tutor:**
+  - Server-proxied Cloud AI: **Gemini**, **Claude**, **Groq**, **OpenRouter**, and OpenAI-compatible endpoints.
+  - On-Device Offline AI: **WebGPU / WASM** local inference (`Qwen2.5-0.5B-Instruct`, `Florence-2-base-ft` OCR, `Florence-2-base` vision) cached permanently by model ID.
+- **AI Datasets & Fine-Tune Studio:**
+  - 47 curated mark-scheme Q&A pairs across all 9 exam boards with custom row editing.
+  - Direct downloads in **ChatML `.jsonl`**, **Alpaca `.jsonl`**, and **ShareGPT `.json`** formats.
+  - 6 verified open-weight **Unsloth 4-bit Hugging Face** base models + a ready-to-run **Kaggle QLoRA `.ipynb`** notebook.
+- **Scholar Code & Integrated Terminal:** Tabbed IDE for **Quanta (`.qnt`)**, **ScholarScript (`.ss`)**, **Rust (`.rs`)**, and web/code files, plus POSIX-style terminal commands and a read-only PE32/PE32+ `.exe` header inspector.
+- **2D & 3D STEM Labs:** Three.js 3D Lab Studio, 2D Motion & Optics Lab, Desmos-style Graphing Calculator, STEM Tools, STEM Shorts, and Scholar Arcade.
+- **Universal Offline Finder & Downloads Vault (`/Downloads`):** Preview PDF, DOCX, PPTX, XLSX, CSV, JSON, code, images, audio, video, and ZIP archives locally in IndexedDB — zero uploads required.
+- **Notes Vault, Workbook & Study-Maxer:** Markdown notes, mistake logs, flashcards, Pomodoro timer, exam calendar, Compass, and Health tracker.
+
+---
+
+## Suitable for Teachers & Classrooms
+
+- **Prebuilt Teacher LMS Studio:** Create classes per board/section, record daily attendance, publish assignments with grading rubrics, and review student scores.
+- **Teacher-Moderated Class Chat:** Built-in safety filters, phone-number/link flagging, approve/hide/pin controls, lock-chat switch, and student mute tools.
+- **Student Books & Stationery Campus Market:** Students list, swap, or sell textbooks, past papers, calculators, notes, and stationery with teacher approval before listings go live.
+- **Timetable, Polls & Resources:** Share weekly class schedules, live polls, worksheets, videos, and bookmarked PDF links — synced seamlessly with **Scholar Pocket** on mobile.
+- **School Pilot Ready:** Manage free educator cohorts, boards, and seat counts directly inside the **Admin Panel**.
+
+---
+
+## Install as a Mobile PWA
+
+Scholar OS ships with full **`vite-plugin-pwa`** compliance (`manifest`, standalone display mode, `any` + padded `maskable` 192/512 PNG icons, iOS `apple-touch-icon.png`, Workbox offline caching, and an in-app **Install App** prompt).
+
+| Device | How to Install |
+| --- | --- |
+| **Android (Chrome / Edge)** | Tap **Install App** in the Scholar Pocket top bar, or open browser menu → **Add to Home screen / Install app**. |
+| **iPhone / iPad (Safari)** | Tap **Share** → **Add to Home Screen** to launch **Scholar Pocket** full-screen with offline support. |
+| **Desktop (Chrome / Edge)** | Click the **Install Scholar OS** icon in the address bar or top menu bar. |
+
+---
+
+## Owner & Developer Admin Panel (`/admin`)
+
+The `/admin` console shares the exact **Neo-Swiss Pixel-Brutalist** visual system as the public tour page (`sodium #F3ACF0`, `paper #FFFFFF`, `ink #0A0A0A`, sharp hairline rules, tabular mono metrics) and includes four tabs:
+
+1. **Growth & Redirects:** Free adoption overview, optional school sponsorship simulator, and live `/r/:slug` redirect tracking with hit counters.
+2. **Pitch Deck (Admin Only):** Built-in 1080p MP4 pitch video player with instant download plus interactive presentation slides.
+3. **Teacher Admin:** Add educators, assign boards/seat quotas, toggle `active`/`pilot` status, and jump straight into Teacher LMS.
+4. **Developer & Backend:** Live Node.js runtime stats, memory/uptime, AI provider & service matrix, API endpoint catalog, and a safe live endpoint tester.
 
 ---
 
@@ -38,12 +79,13 @@ Created by **Muhammad Aaliyan Adnan**.
 
 | Layer | Technology |
 | --- | --- |
-| Frontend | React 19, TypeScript, Vite 8, Tailwind CSS v4, GSAP, Motion, Lucide Icons |
+| Frontend | React 19, TypeScript, Vite 8, Tailwind CSS v4, GSAP, Motion, Lucide & Hugeicons |
+| Mobile PWA | `ScholarPocketApp` (5-tab touch UI) + `vite-plugin-pwa` + Workbox |
 | 3D / Docs / Media | Three.js, PDF.js, Mammoth (DOCX), `read-excel-file`, JSZip |
-| Backend | Express (`server.ts`) with SSRF-guarded proxy, download vault, license & AI routes |
-| Auth & Cloud Sync | Firebase Auth (Google / Microsoft / Email) & Cloud Firestore (optional) |
-| Rust / WASM Crates | `rust/scholar-os-core` & `rust/scholar-browser-engine` (`wasm-bindgen`) |
-| PWA | `vite-plugin-pwa` for offline installation & asset caching |
+| Backend | Express (`server.ts`) with SSRF-guarded proxy, downloads vault, `/r/:slug` redirects & AI proxy routes |
+| Auth & Sync (Optional) | Firebase Auth (Google / Email) & Cloud Firestore; IndexedDB local-first storage |
+| Datasets & Fine-Tuning | Static JSONL/JSON exports in `public/datasets/` + Kaggle QLoRA `.ipynb` notebook |
+| Rust / WASM (Optional) | `rust/scholar-os-core` & `rust/scholar-browser-engine` (`wasm-bindgen`) |
 
 ---
 
@@ -51,88 +93,103 @@ Created by **Muhammad Aaliyan Adnan**.
 
 ```text
 .
-├── server.ts                      # Express backend + Vite dev middleware + /api/* routes
-├── index.html                     # HTML entry point & SEO metadata
-├── firestore.rules                # Firestore security rules
-├── firebase-blueprint.json        # Firestore schema blueprint
-├── ml/                            # Optional dataset builder, Colab notebook & local PyTorch server
+├── server.ts                         # Express backend + Vite dev middleware + /api/* & /r/:slug
+├── index.html                        # Entry HTML, SEO & JSON-LD metadata (free access)
+├── vite.config.ts                    # Vite + PWA manifest & Workbox offline caching
+├── public/
+│   ├── datasets/                     # All-9-boards ChatML, Alpaca, ShareGPT & Kaggle .ipynb
+│   ├── assets/                       # Pitch media & static visual assets
+│   └── pwa-*.png / apple-touch-icon.png
 ├── rust/
-│   ├── scholar-os-core/           # Rust/WASM crate: PE32/PE32+ header parser & POSIX path utils
-│   └── scholar-browser-engine/    # Rust/WASM crate: URL normalization, tracker stripping, omnibox ranking
+│   ├── scholar-os-core/              # PE32/PE32+ header parser & POSIX path helpers
+│   └── scholar-browser-engine/       # URL normalization, tracker stripping & omnibox ranking
 └── src/
-    ├── components/apps/           # Built-in OS apps (Browser, Scholar Code, Labs, Finder, AI, etc.)
-    ├── lib/firebase.ts            # Firebase client initialization & auth helpers
-    └── utils/                     # Pure logic modules & Node test suites (*.test.ts)
+    ├── App.tsx                       # OS shell, window manager & responsive mode switcher
+    ├── components/
+    │   ├── AdminDashboard.tsx        # Neo-Swiss Owner & Developer Command Center (/admin)
+    │   ├── AdminUnlockPage.tsx       # Neo-Swiss password gate for /admin
+    │   ├── LandingPricingView.tsx    # Free open-access tour page (Neo-Swiss template)
+    │   ├── PWAInstallButton.tsx      # Cross-platform PWA install prompt & offline indicator
+    │   ├── mobile/ScholarPocketApp.tsx # Dedicated 5-tab mobile PWA app
+    │   └── apps/                     # Teacher LMS, AI Datasets, Past Papers, Labs, Code, Finder
+    ├── data/                         # Multi-board dataset, paper catalogs & seed content
+    └── utils/                        # Local LLM, storage, security & pure unit tests (*.test.ts)
 ```
 
 ---
 
-## Quick Start (Local / Antigravity)
+## Quick Start
 
 ### 1. Install dependencies
 ```bash
 npm install
 ```
 
-### 2. Configure environment variables
-Copy `.env.example` to `.env` and fill in only the keys you need (never commit `.env` or prefix server secrets with `VITE_`):
+### 2. Configure environment variables (optional)
+Copy `.env.example` to `.env` and add only the services you want to enable. Never commit `.env` or prefix server secrets with `VITE_`.
 
 ```bash
 cp .env.example .env
 ```
 
-Common variables:
-- `GEMINI_API_KEY` — Required for Gemini AI server proxy routes.
-- `GROQ_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_API_KEY` — Optional additional AI providers.
-- `VITE_GOOGLE_MAPS_API_KEY` — Optional Google Maps Platform browser key (restrict by HTTP referrer).
-- `LICENSE_SIGNING_SECRET`, `LICENSE_KEYS`, `LICENSE_ALLOWED_ORIGIN`, `ADMIN_UNLOCK_PASSWORD` — Server-side license verification & `/admin` unlock configuration.
-- `PATREON_CLIENT_ID`, `PATREON_CLIENT_SECRET`, `PATREON_REDIRECT_URI`, `PATREON_CAMPAIGN_ID` — Optional Patreon OAuth v2 verification.
+- `GEMINI_API_KEY` — Gemini server-side AI proxy routes.
+- `GROQ_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_API_KEY` — Optional extra AI providers.
+- `VITE_GOOGLE_MAPS_API_KEY` — Optional Google Maps key (restrict by HTTP referrer).
+- `ADMIN_UNLOCK_PASSWORD` — Password for the `/admin` Owner & Developer panel.
 
-### 3. Run the development server
+### 3. Run locally
 ```bash
 npm run dev
 ```
-The app serves on **`http://localhost:3000`** (Express API + Vite middleware).
+Runs at **`http://localhost:3000`** with Express API routes and Vite frontend.
 
 ---
 
 ## Scripts & Verification
 
 ```bash
-npm run dev       # Start full-stack dev server (tsx server.ts) on port 3000
-npm run build     # Build production frontend bundle (vite build)
-npm run start     # Start production server (node server.ts)
-npm run lint      # Type-check with TypeScript (tsc --noEmit)
-npx tsx --test src/utils/*.test.ts   # Run pure logic unit test suite
+npm run dev                              # Full-stack dev server (tsx server.ts) on port 3000
+npm run build                            # Production build (vite build)
+npm run start                            # Production server (node server.ts)
+npm run lint                             # TypeScript type-check (tsc --noEmit)
+npx tsx --test src/utils/*.test.ts       # Pure logic unit tests
+npx tsx scripts/export-datasets.ts       # Regenerate public/datasets/* files & Kaggle notebook
 ```
 
----
-
-## Compiling the Rust / WebAssembly Crates (Optional)
-
-The web runtime includes matching TypeScript mirrors (`src/utils/osRuntime.ts` and `src/utils/browserEngine.ts`) so Scholar OS runs cleanly in environments without a Rust toolchain. On a local machine with Rust & `wasm-pack` installed, you can compile both crates directly:
-
+### Optional: Compile Rust / WASM Crates
 ```bash
-# OS core primitives (PE32/PE32+ header inspector & POSIX path normalization)
 cd rust/scholar-os-core && wasm-pack build --target web
-
-# Browser engine (URL normalization, tracker stripping & fuzzy omnibox ranking)
 cd rust/scholar-browser-engine && wasm-pack build --target web
 ```
 
-> **Note on browser sandbox limits:** Running as a web app means raw Windows `.exe` binaries cannot execute natively inside a browser tab, and the web host cannot swap your machine's kernel to Linux. For native terminal access, real filesystem sandboxing, and launching `.exe` apps via Wine/Proton, wrap this repository in a desktop shell such as **Tauri (Rust)**.
+---
+
+## Pre-Trained Models Ready to Fine-Tune
+
+All exported datasets in `public/datasets/` pair directly with verified **Unsloth 4-bit** models in **AI Datasets & Fine-Tune Studio**:
+
+| Model | Best For | Suggested Tier |
+| --- | --- | --- |
+| `unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit` | Fast mobile/low-VRAM tutoring | Scholar AI Lite |
+| `unsloth/Llama-3.2-3B-Instruct-bnb-4bit` | Balanced speed & reasoning | Scholar AI Lite / Pro |
+| `unsloth/Qwen2.5-7B-Instruct-bnb-4bit` | Best all-around multi-board tutor | Scholar AI Pro |
+| `unsloth/DeepSeek-R1-Distill-Qwen-7B-bnb-4bit` | Step-by-step math & physics proofs | Scholar AI Pro |
+| `unsloth/Qwen2.5-Coder-7B-Instruct-bnb-4bit` | CS / pseudocode / Python tutoring | Scholar AI Pro |
+| `unsloth/Qwen2.5-14B-Instruct-bnb-4bit` | Deep analytical & university tasks | Scholar AI Max |
 
 ---
 
-## Contact & Access
+## Security & Privacy
 
-- **License Keys & Support (WhatsApp):** `0370 537 5016` (`+92 370 537 5016`)
-- **Investments & Partnerships:** Contact Muhammad Aaliyan Adnan via WhatsApp at `0370 537 5016`.
+- **Local-First by Default:** Notes, flashcards, files, LMS classes, and custom datasets live in your browser's IndexedDB / `localStorage` unless you choose to sync.
+- **No Exposed Secrets:** All AI provider keys and admin credentials stay strictly server-side in `process.env`.
+- **Safe Fetching & Sandboxing:** `/api/browser/*` enforces SSRF guards, redirect validation, and size caps. `.exe` inspection is strictly read-only.
 
 ---
 
-## Security Notes
+## Community, School Pilots & Support
 
-- Never commit `.env`, API keys, service account files, or real license keys.
-- All external fetches in `/api/browser/*` run behind SSRF guards (`http`/`https` only, safe redirect validation, size caps).
-- Server secrets remain strictly in `process.env` inside `server.ts` and are never exposed to the client bundle.
+- **Founder:** Muhammad Aaliyan Adnan
+- **WhatsApp (School Pilots, Feedback & Partnerships):** `0370 537 5016` (`+92 370 537 5016`)
+
+*Built by students, for students and teachers — free for every classroom.*

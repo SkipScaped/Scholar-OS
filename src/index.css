@@ -25,22 +25,23 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
-  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-display: 'Space Grotesk', 'Inter Tight', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-display: 'Space Grotesk', 'Inter Tight', system-ui, sans-serif;
+    --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --font-serif-editorial: 'Instrument Serif', Georgia, serif;
     --radius: 0.75rem;
     --background: #f8fafc;
     --foreground: #0f172a;
-    --card: rgba(255, 255, 255, 0.72);
+    --card: rgba(255, 255, 255, 0.94);
     --card-foreground: #0f172a;
-    --popover: rgba(255, 255, 255, 0.88);
+    --popover: rgba(255, 255, 255, 0.97);
     --popover-foreground: #0f172a;
     --primary: #0a84ff;
     --primary-foreground: #ffffff;
@@ -60,9 +61,9 @@
   .dark {
     --background: #020617;
     --foreground: #f1f5f9;
-    --card: rgba(15, 23, 42, 0.62);
+    --card: rgba(15, 23, 42, 0.92);
     --card-foreground: #f1f5f9;
-    --popover: rgba(15, 23, 42, 0.9);
+    --popover: rgba(15, 23, 42, 0.96);
     --popover-foreground: #f1f5f9;
     --primary: #0a84ff;
     --primary-foreground: #ffffff;
@@ -88,6 +89,7 @@
   #root {
     height: 100%;
     margin: 0;
+    overflow-x: hidden;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -96,6 +98,11 @@
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
+  .font-serif-editorial {
+    font-family: var(--font-serif-editorial);
   }
 
   code, pre, .font-mono {
@@ -108,64 +115,74 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* High-contrast frosted glass — crisp readable text, low GPU blur lag */
 .liquid-glass-surface {
-  background: rgba(255, 255, 255, 0.74);
-  backdrop-filter: blur(28px) saturate(185%);
-  -webkit-backdrop-filter: blur(28px) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.58);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px) saturate(135%);
+  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  border: 1px solid rgba(15, 23, 42, 0.14);
   box-shadow:
-    0 24px 60px rgba(15, 23, 42, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    0 18px 40px rgba(15, 23, 42, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
 .dark .liquid-glass-surface {
-  background: rgba(15, 23, 42, 0.76);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(11, 18, 32, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
-    0 24px 64px rgba(2, 6, 23, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    0 20px 44px rgba(2, 6, 23, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .liquid-glass-bar {
-  background: rgba(248, 250, 252, 0.7);
-  backdrop-filter: blur(22px) saturate(175%);
-  -webkit-backdrop-filter: blur(22px) saturate(175%);
-  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(248, 250, 252, 0.95);
+  backdrop-filter: blur(8px) saturate(125%);
+  -webkit-backdrop-filter: blur(8px) saturate(125%);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.14);
 }
 
 .dark .liquid-glass-bar {
-  background: rgba(15, 23, 42, 0.7);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(11, 18, 32, 0.94);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .liquid-dock {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.62) 0%,
-    rgba(241, 245, 249, 0.48) 100%
+    rgba(255, 255, 255, 0.93) 0%,
+    rgba(241, 245, 249, 0.9) 100%
   );
-  backdrop-filter: blur(32px) saturate(210%);
-  -webkit-backdrop-filter: blur(32px) saturate(210%);
-  border: 1px solid rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  border: 1px solid rgba(15, 23, 42, 0.14);
   box-shadow:
-    0 22px 48px rgba(15, 23, 42, 0.22),
-    0 4px 12px rgba(15, 23, 42, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    inset 0 -1px 0 rgba(15, 23, 42, 0.06);
+    0 18px 36px rgba(15, 23, 42, 0.22),
+    0 3px 10px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.08);
 }
 
 .dark .liquid-dock {
   background: linear-gradient(
     180deg,
-    rgba(30, 41, 59, 0.66) 0%,
-    rgba(15, 23, 42, 0.62) 100%
+    rgba(22, 32, 50, 0.93) 0%,
+    rgba(11, 18, 32, 0.92) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   box-shadow:
-    0 24px 56px rgba(2, 6, 23, 0.65),
-    0 6px 16px rgba(2, 6, 23, 0.35),
+    0 20px 42px rgba(2, 6, 23, 0.65),
+    0 4px 12px rgba(2, 6, 23, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .liquid-glass-surface,
+  .liquid-glass-bar,
+  .liquid-dock {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
 }
 
 @keyframes shadcn-popover-in {
@@ -706,6 +723,19 @@
 
 .scholar-landing-scope .progress-bar-fill {
   transform: scaleX(0);
+}
+
+/* Silky editorial curve & hover micro-lift */
+.scholar-landing-scope[data-motion="on"] .swiss-card-lift {
+  transition:
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.scholar-landing-scope[data-motion="on"] .swiss-card-lift:hover {
+  transform: translateY(-3px);
 }
 }
 

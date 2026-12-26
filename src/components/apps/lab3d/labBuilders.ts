@@ -763,19 +763,32 @@ function buildTitrationScene(mats: SharedLabMaterials): BuiltLabScene {
   const tr = new SceneTracker();
   const group = new THREE.Group();
 
-  // Cast-iron retort stand base + chrome rod
+  // Cast-iron retort stand base + chrome rod + 4 brass leveling feet
   const base = tr.mesh(new THREE.BoxGeometry(2.6, 0.14, 1.9), mats.castIron);
   base.position.set(-0.35, 0.07, 0);
   group.add(base);
+  const footGeo = tr.geo(new THREE.CylinderGeometry(0.11, 0.13, 0.05, 14));
+  for (const [fx, fz] of [[-1.48, -0.78], [0.78, -0.78], [-1.48, 0.78], [0.78, 0.78]]) {
+    const foot = new THREE.Mesh(footGeo, mats.brass);
+    foot.position.set(fx, 0.025, fz);
+    foot.castShadow = true;
+    group.add(foot);
+  }
+  const baseTrim = tr.mesh(new THREE.BoxGeometry(2.66, 0.03, 1.96), mats.anodizedSlate, false, true);
+  baseTrim.position.set(-0.35, 0.13, 0);
+  group.add(baseTrim);
 
-  const rod = tr.mesh(new THREE.CylinderGeometry(0.055, 0.055, 4.9, 16), mats.chrome);
+  const rod = tr.mesh(new THREE.CylinderGeometry(0.055, 0.055, 4.9, 20), mats.chrome);
   rod.position.set(-1.25, 2.55, 0);
   group.add(rod);
 
-  // Rod collar nut
-  const collar = tr.mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.12, 12), mats.brass);
+  // Rod collar nut + top finial cap
+  const collar = tr.mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.14, 6), mats.brass);
   collar.position.set(-1.25, 0.18, 0);
   group.add(collar);
+  const rodFinial = tr.mesh(new THREE.SphereGeometry(0.078, 16, 16), mats.brass);
+  rodFinial.position.set(-1.25, 5.02, 0);
+  group.add(rodFinial);
 
   // Bosshead & twin-jawed burette clamp
   const boss = tr.mesh(new THREE.BoxGeometry(0.28, 0.24, 0.24), mats.anodizedSlate);
@@ -868,11 +881,15 @@ function buildTitrationScene(mats: SharedLabMaterials): BuiltLabScene {
   stirBar.position.set(0.05, 0.52, 0);
   group.add(stirBar);
 
-  // Graduated burette tube + nozzle + stopcock tap
-  const buretteGlass = tr.mesh(new THREE.CylinderGeometry(0.115, 0.115, 2.35, 24, 1, true), mats.glass, false, false);
+  // Graduated burette tube + flared top funnel lip + nozzle + stopcock tap
+  const buretteGlass = tr.mesh(new THREE.CylinderGeometry(0.115, 0.115, 2.35, 28, 1, true), mats.glass, false, false);
   buretteGlass.position.set(0.05, 3.68, 0);
   buretteGlass.renderOrder = 3;
   group.add(buretteGlass);
+  const buretteRim = tr.mesh(new THREE.TorusGeometry(0.12, 0.018, 10, 24), mats.glass, false, false);
+  buretteRim.rotation.x = Math.PI / 2;
+  buretteRim.position.set(0.05, 4.855, 0);
+  group.add(buretteRim);
 
   const scaleTex = tr.tex(createBuretteScaleTexture());
   const scaleMat = tr.mat(
@@ -1025,12 +1042,19 @@ function buildPendulumScene(mats: SharedLabMaterials): BuiltLabScene {
   rearBar.position.set(0, 0.06, -0.68);
   group.add(rearBar);
 
-  // Twin vertical gantry columns + diagonal braces
+  // Twin vertical gantry columns + diagonal gusset braces + brass collars
   for (const sx of [-1.35, 1.35]) {
-    const col = tr.mesh(new THREE.CylinderGeometry(0.055, 0.065, 4.15, 16), mats.chrome);
+    const col = tr.mesh(new THREE.CylinderGeometry(0.058, 0.068, 4.15, 20), mats.chrome);
     col.position.set(sx, 2.15, -0.15);
     group.add(col);
-    const cap = tr.mesh(new THREE.SphereGeometry(0.075, 12, 12), mats.brass);
+    const footCollar = tr.mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.14, 6), mats.brass);
+    footCollar.position.set(sx, 0.22, -0.15);
+    group.add(footCollar);
+    const gusset = tr.mesh(new THREE.BoxGeometry(0.08, 0.68, 0.08), mats.anodizedSlate);
+    gusset.position.set(sx * 0.85, 3.84, -0.15);
+    gusset.rotation.z = sx > 0 ? Math.PI / 4 : -Math.PI / 4;
+    group.add(gusset);
+    const cap = tr.mesh(new THREE.SphereGeometry(0.085, 16, 16), mats.brass);
     cap.position.set(sx, 4.24, -0.15);
     group.add(cap);
   }
@@ -2001,13 +2025,18 @@ function buildLogicScene(mats: SharedLabMaterials): BuiltLabScene {
     group.add(standoff);
   }
 
-  // DIP-14 IC chip + gull-wing metallic pins
+  // DIP-14 IC chip + gull-wing metallic pins + smoothing capacitors + crystal oscillator
   const icBody = tr.mesh(new THREE.BoxGeometry(1.15, 0.26, 0.85), mats.darkRubber);
   icBody.position.set(0, 0.48, 0);
   group.add(icBody);
   const icNotch = tr.mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.27, 12), mats.castIron);
   icNotch.position.set(-0.56, 0.48, 0);
   group.add(icNotch);
+  const icPlateTex = tr.tex(createTextPlateTexture('74HC86', 'LOGIC CORE', '#38bdf8'));
+  const icPlate = tr.mesh(new THREE.PlaneGeometry(0.76, 0.34), tr.mat(new THREE.MeshBasicMaterial({ map: icPlateTex })), false, false);
+  icPlate.rotation.x = -Math.PI / 2;
+  icPlate.position.set(0.05, 0.614, 0);
+  group.add(icPlate);
   for (let p = 0; p < 7; p++) {
     const px = -0.45 + p * 0.15;
     for (const sz of [-0.46, 0.46]) {
@@ -2016,6 +2045,21 @@ function buildLogicScene(mats: SharedLabMaterials): BuiltLabScene {
       group.add(pin);
     }
   }
+  // Electrolytic capacitors + quartz crystal oscillator
+  const capGeo = tr.geo(new THREE.CylinderGeometry(0.11, 0.11, 0.34, 18));
+  const capTopGeo = tr.geo(new THREE.CylinderGeometry(0.09, 0.09, 0.02, 16));
+  for (const [cx, cz] of [[-0.55, -1.18], [-0.18, -1.18], [0.55, 1.18]]) {
+    const cap = new THREE.Mesh(capGeo, mats.anodizedSlate);
+    cap.position.set(cx, 0.52, cz);
+    cap.castShadow = true;
+    group.add(cap);
+    const top = new THREE.Mesh(capTopGeo, mats.chrome);
+    top.position.set(cx, 0.695, cz);
+    group.add(top);
+  }
+  const xtal = tr.mesh(new THREE.BoxGeometry(0.38, 0.18, 0.18), mats.chrome);
+  xtal.position.set(0.38, 0.44, -1.18);
+  group.add(xtal);
 
   // Input toggle switches A & B
   const makeToggle = (z: number) => {

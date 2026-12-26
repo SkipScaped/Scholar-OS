@@ -1,6 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import Lenis from 'lenis';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -33,6 +34,7 @@ export function LandingMotionProvider({
   scrollRef: React.RefObject<HTMLDivElement | null>;
   children: React.ReactNode;
 }) {
+  const lenisRef = useRef<Lenis | null>(null);
   const [motionOn, setMotionOnState] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem(MOTION_STORAGE_KEY);
@@ -59,6 +61,43 @@ export function LandingMotionProvider({
     ScrollTrigger.refresh();
   }, [motionOn, scrollRef]);
 
+  // Lenis inertial smooth scrolling synchronized with GSAP ScrollTrigger ticker
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    const content = scroller?.firstElementChild as HTMLElement | null;
+    if (!scroller || !content || !motionOn) {
+      lenisRef.current?.destroy();
+      lenisRef.current = null;
+      return;
+    }
+
+    const lenis = new Lenis({
+      wrapper: scroller,
+      content,
+      duration: 1.05,
+      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      smoothWheel: true,
+      touchMultiplier: 1.25,
+    });
+    lenisRef.current = lenis;
+
+    const onScroll = () => ScrollTrigger.update();
+    lenis.on('scroll', onScroll);
+
+    const tickerCb = (time: number) => {
+      lenis.raf(time * 1000);
+    };
+    gsap.ticker.add(tickerCb);
+    gsap.ticker.lagSmoothing(500, 33);
+
+    return () => {
+      gsap.ticker.remove(tickerCb);
+      lenis.off('scroll', onScroll);
+      lenis.destroy();
+      if (lenisRef.current === lenis) lenisRef.current = null;
+    };
+  }, [motionOn, scrollRef]);
+
   const setMotionOn = useCallback((val: boolean) => {
     setMotionOnState(Boolean(val));
   }, []);
@@ -72,6 +111,10 @@ export function LandingMotionProvider({
       const scroller = scrollRef.current;
       const target = scroller?.querySelector<HTMLElement>(`#${sectionId}`) ?? document.getElementById(sectionId);
       if (!target) return;
+      if (lenisRef.current && motionOn) {
+        lenisRef.current.scrollTo(target, { offset: -68 });
+        return;
+      }
       if (scroller) {
         const scrollerRect = scroller.getBoundingClientRect();
         const targetRect = target.getBoundingClientRect();
@@ -88,6 +131,10 @@ export function LandingMotionProvider({
   );
 
   const scrollToTop = useCallback(() => {
+    if (lenisRef.current && motionOn) {
+      lenisRef.current.scrollTo(0);
+      return;
+    }
     const scroller = scrollRef.current;
     if (!scroller) return;
     scroller.scrollTo({ top: 0, behavior: motionOn ? 'smooth' : 'auto' });
@@ -147,6 +194,8 @@ const CHOREOGRAPHY_SELECTOR = [
   '[data-gsap-pop]',
   '[data-gsap-parallax]',
   '[data-gsap-drift]',
+  '[data-gsap-float]',
+  '[data-gsap-scrub-scale]',
 ].join(', ');
 
 export function useGsapLandingChoreography(
@@ -424,7 +473,40 @@ export function useGsapLandingChoreography(
         });
       });
 
-      // 11. Subtle magnetic pointer-follow on primary CTAs (desktop fine pointers only)
+      // 11. Continuous subtle breathing float accents
+      gsap.utils.toArray<HTMLElement>('[data-gsap-float]').forEach((el, idx) => {
+        const amp = Number(el.dataset.gsapFloat || 7);
+        gsap.to(el, {
+          y: -amp,
+          duration: 2.6 + (idx % 3) * 0.45,
+          ease: 'sine.inOut',
+          yoyo: true,
+          repeat: -1,
+          force3D: true,
+        });
+      });
+
+      // 12. Scroll-linked subtle scale reveal for key showcase containers
+      gsap.utils.toArray<HTMLElement>('[data-gsap-scrub-scale]').forEach((el) => {
+        gsap.fromTo(
+          el,
+          { scale: 0.965 },
+          {
+            scale: 1,
+            ease: 'none',
+            force3D: true,
+            scrollTrigger: {
+              trigger: el,
+              scroller,
+              start: 'top 95%',
+              end: 'top 45%',
+              scrub: true,
+            },
+          },
+        );
+      });
+
+      // 13. Subtle magnetic pointer-follow on primary CTAs & gentle 3D tilt (desktop fine pointers only)
       const isFinePointer =
         typeof window !== 'undefined' &&
         window.matchMedia &&
@@ -451,6 +533,30 @@ export function useGsapLandingChoreography(
             btn.removeEventListener('pointermove', onMove);
             btn.removeEventListener('pointerleave', onLeave);
             gsap.set(btn, { clearProps: 'transform' });
+          });
+        });
+
+        gsap.utils.toArray<HTMLElement>('[data-gsap-tilt]').forEach((card) => {
+          const rxTo = gsap.quickTo(card, 'rotationX', { duration: 0.28, ease: 'power3.out' });
+          const ryTo = gsap.quickTo(card, 'rotationY', { duration: 0.28, ease: 'power3.out' });
+          gsap.set(card, { transformPerspective: 900, transformStyle: 'preserve-3d' });
+          const onMove = (e: PointerEvent) => {
+            const rect = card.getBoundingClientRect();
+            const px = (e.clientX - rect.left) / rect.width - 0.5;
+            const py = (e.clientY - rect.top) / rect.height - 0.5;
+            rxTo(-py * 5);
+            ryTo(px * 6);
+          };
+          const onLeave = () => {
+            rxTo(0);
+            ryTo(0);
+          };
+          card.addEventListener('pointermove', onMove);
+          card.addEventListener('pointerleave', onLeave);
+          magneticCleanup.push(() => {
+            card.removeEventListener('pointermove', onMove);
+            card.removeEventListener('pointerleave', onLeave);
+            gsap.set(card, { clearProps: 'transform' });
           });
         });
       }

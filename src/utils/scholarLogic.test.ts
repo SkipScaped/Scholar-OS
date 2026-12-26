@@ -26,6 +26,7 @@ import {
   LOCAL_HF_PRESETS,
   LOCAL_TEXT_PRESETS,
   LOCAL_VISION_PRESETS,
+  migrateVisionModelId,
   resolveModelPreset,
 } from './localModelHelpers';
 import {
@@ -390,13 +391,25 @@ test('Google Docs helpers extract headings, paragraphs, tables, and build safe b
 });
 
 test('Vision presets, custom model slug validator, and memory label formatting work safely', () => {
-  assert.ok(LOCAL_TEXT_PRESETS.length >= 4);
-  assert.equal(LOCAL_VISION_PRESETS.length, 2);
+  assert.ok(LOCAL_TEXT_PRESETS.length >= 10);
+  assert.ok(LOCAL_VISION_PRESETS.length >= 3);
 
   const florFt = resolveModelPreset('onnx-community/Florence-2-base-ft');
   assert.equal(florFt.modality, 'vision');
   assert.equal(florFt.architecture, 'florence2');
   assert.equal(florFt.visionRecommended, true);
+
+  const florLarge = resolveModelPreset('onnx-community/Florence-2-large-ft');
+  assert.equal(florLarge.modality, 'vision');
+  assert.equal(florLarge.architecture, 'florence2');
+
+  const llama3b = resolveModelPreset('onnx-community/Llama-3.2-3B-Instruct-ONNX');
+  assert.equal(llama3b.modality, 'text');
+  assert.equal(llama3b.architecture, 'causal');
+
+  const phi35 = resolveModelPreset('onnx-community/Phi-3.5-mini-instruct-onnx-web');
+  assert.equal(phi35.wasmDtype, 'q4f16');
+  assert.equal(phi35.webgpuDtype, 'q4f16');
 
   const florBase = resolveModelPreset('onnx-community/Florence-2-base');
   assert.equal(florBase.modality, 'vision');
@@ -404,6 +417,16 @@ test('Vision presets, custom model slug validator, and memory label formatting w
 
   assert.equal(resolveModelPreset('org/custom-florence-2-large').architecture, 'florence2');
   assert.equal(resolveModelPreset('org/my-vlm-2b').architecture, 'smolvlm');
+
+  assert.equal(migrateVisionModelId('onnx-community/SmolVLM-500M-Instruct'), 'onnx-community/Florence-2-base-ft');
+  assert.equal(migrateVisionModelId('onnx-community/smolvlm-256m-instruct'), 'onnx-community/Florence-2-base-ft');
+  assert.equal(
+    migrateVisionModelId('onnx-community/SmolVLM2-500M-Video-Instruct-ONNX'),
+    'onnx-community/Florence-2-base-ft',
+  );
+  assert.equal(migrateVisionModelId('onnx-community/SmolVLM-Future-ONNX'), 'onnx-community/Florence-2-base-ft');
+  assert.equal(migrateVisionModelId(''), 'onnx-community/Florence-2-base-ft');
+  assert.equal(migrateVisionModelId('onnx-community/Florence-2-base'), 'onnx-community/Florence-2-base');
 
   assert.equal(isValidModelSlug('google/gemini-2.5-flash'), true);
   assert.equal(isValidModelSlug('qwen/qwen2.5-vl-72b-instruct:free'), true);

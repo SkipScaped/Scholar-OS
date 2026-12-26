@@ -18,7 +18,7 @@ export default defineConfig(() => {
           name: 'Scholar OS',
           short_name: 'Scholar OS',
           description:
-            'Offline-first desktop study workspace for all boards, curricula, and universities.',
+            'Free web-based study OS and installable mobile PWA built by students, for students and teachers across all boards.',
           theme_color: '#0f172a',
           background_color: '#0f172a',
           display: 'standalone',

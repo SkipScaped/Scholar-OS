@@ -324,7 +324,7 @@ export function LocalAiRuntimeVisualizer({
 
     let isVisible = true;
     const tickIfVisible = () => {
-      if (isVisible) drawFrame();
+      if (isVisible && !document.hidden) drawFrame();
     };
     const io = new IntersectionObserver(
       (entries) => {
@@ -538,7 +538,7 @@ export function PixelSignalEqualizer() {
     const freqShift = 0.42 + modeIdx * 0.14;
 
     const tick = (now: number) => {
-      if (isVisible) {
+      if (isVisible && !document.hidden) {
         const t = now * speedFactor;
         for (let i = 0; i < barBlocks.length; i++) {
           const wave =
@@ -799,6 +799,117 @@ export function SystemArchitectureGraphic() {
   );
 }
 
+function HeroMatrixBackdrop() {
+  const { motionOn } = useLandingMotion();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !motionOn) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let cssW = 0;
+    let cssH = 0;
+    let cols = 0;
+    let drops: Array<{ y: number; speed: number; len: number; accent: string }> = [];
+    const glyphs = ['0', '1', '▪', '▫', '+', '·', 'λ', 'Σ', 'Δ'];
+    const accents = [TOKENS.ink, TOKENS.rust, TOKENS.blue, TOKENS.green];
+    const cell = 22;
+
+    const init = () => {
+      const rect = canvas.getBoundingClientRect();
+      cssW = Math.max(320, rect.width || window.innerWidth);
+      cssH = Math.max(240, rect.height || 520);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cols = Math.max(12, Math.floor(cssW / cell));
+      drops = Array.from({ length: cols }, (_, i) => ({
+        y: -((i * 17) % 40) - Math.random() * 18,
+        speed: 0.16 + ((i * 7) % 10) * 0.028,
+        len: 4 + (i % 5),
+        accent: accents[i % accents.length],
+      }));
+    };
+    init();
+
+    const ro = new ResizeObserver(init);
+    ro.observe(canvas);
+
+    let isVisible = true;
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              isVisible = entries.some((e) => e.isIntersecting);
+            },
+            { threshold: 0.02 },
+          )
+        : null;
+    io?.observe(canvas);
+
+    let rafId = 0;
+    let lastDraw = 0;
+    let tickNum = 0;
+    const maxRows = () => Math.ceil(cssH / cell) + 2;
+
+    const render = (now: number) => {
+      rafId = window.requestAnimationFrame(render);
+      if (!isVisible || document.hidden || now - lastDraw < 46) return;
+      lastDraw = now;
+      tickNum++;
+
+      ctx.clearRect(0, 0, cssW, cssH);
+      ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      const rows = maxRows();
+      for (let c = 0; c < drops.length; c++) {
+        if (c % 2 === 1 && drops[c].speed < 0.25) continue;
+        const d = drops[c];
+        d.y += d.speed;
+        if (d.y - d.len > rows) {
+          d.y = -2 - (c % 7) * 2;
+        }
+        const px = c * cell + cell * 0.5;
+        for (let t = 0; t < d.len; t++) {
+          const ry = Math.floor(d.y - t);
+          if (ry < 0 || ry > rows) continue;
+          const py = ry * cell + cell * 0.5;
+          const alpha = t === 0 ? 0.2 : Math.max(0.02, 0.11 - t * 0.022);
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = t === 0 ? d.accent : TOKENS.ink;
+          if (t === 0 && (c + tickNum) % 3 === 0) {
+            ctx.fillRect(px - 3, py - 3, 6, 6);
+          } else {
+            ctx.fillText(glyphs[(c * 3 + ry + (tickNum >> 3)) % glyphs.length], px, py);
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+    };
+    rafId = window.requestAnimationFrame(render);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+      io?.disconnect();
+    };
+  }, [motionOn]);
+
+  if (!motionOn) return null;
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 w-full h-full opacity-75"
+    />
+  );
+}
+
 // Crisp geometric GSAP motion accents positioned subtly inside landing bands.
 export function PixelKineticBackdrop({
   variant = 'hero',
@@ -883,7 +994,7 @@ export function PixelKineticBackdrop({
     );
   }
 
-  return null;
+  return <HeroMatrixBackdrop />;
 }
 
 // Surface-aware bottom-left section jumper and bottom-right (Top) button.

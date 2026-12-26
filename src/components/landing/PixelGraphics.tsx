@@ -200,7 +200,26 @@ interface HeroParticle {
   vy: number;
   delay: number;
   color: string;
+  col: number;
+  rainSeed: number;
 }
+
+interface AmbientMatrixDrop {
+  col: number;
+  y: number;
+  speed: number;
+  len: number;
+  color: string;
+}
+
+const MATRIX_ACCENTS = [
+  TOKENS.rust,
+  TOKENS.green,
+  TOKENS.blue,
+  TOKENS.pink,
+  TOKENS.lavender,
+  TOKENS.mint,
+] as const;
 
 export function HeroPixelCanvas({
   activeIdx,
@@ -213,8 +232,10 @@ export function HeroPixelCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pointerRef = useRef<{ x: number; y: number }>({ x: -9999, y: -9999 });
   const particlesRef = useRef<HeroParticle[]>([]);
-  const morphStartRef = useRef<number>(0);
+  const dropsRef = useRef<AmbientMatrixDrop[]>([]);
+  const morphStartRef = useRef<number | null>(null);
   const isAssemblingRef = useRef<boolean>(true);
+  const [replayNonce, setReplayNonce] = useState(0);
   const [isMobileLayout, setIsMobileLayout] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
   );
@@ -248,29 +269,40 @@ export function HeroPixelCanvas({
     const padY = Math.max(0, Math.floor((totalRows - layout.rows) / 2));
     const targetCells = layout.cells.map((c) => ({ x: c.x + padX, y: c.y + padY }));
 
-    const rng = makeRng(hashStr(`scholar-hero-${safeIdx}-${isMobile ? 'm' : 'd'}`));
-    const oldParticles = particlesRef.current;
+    const rng = makeRng(hashStr(`scholar-hero-${safeIdx}-${isMobile ? 'm' : 'd'}-${replayNonce}`));
+    const oldParticles = replayNonce > 0 ? [] : particlesRef.current;
     const nextParticles: HeroParticle[] = [];
+    const forceAssemble = oldParticles.length === 0 || replayNonce > 0;
 
-    if (oldParticles.length === 0) {
+    // Column phase offsets create the unmistakable cascading matrix-rain wave
+    const colOffsets = Array.from({ length: totalCols + 4 }, () => rng() * 520);
+
+    if (forceAssemble) {
       isAssemblingRef.current = true;
       for (let i = 0; i < targetCells.length; i++) {
         const tc = targetCells[i];
         const sparklePick = rng();
+        const colIdx = Math.max(0, Math.min(colOffsets.length - 1, Math.floor(tc.x)));
+        // Start above the viewport in column streams for a crisp matrixy drop-in
+        const startX = tc.x;
+        const startY = -totalRows * (0.35 + rng() * 1.15);
+        const colWave = (tc.x / totalCols) * 260 + colOffsets[colIdx] * 0.45;
         nextParticles.push({
-          sx: rng() * totalCols,
-          sy: rng() * totalRows,
+          sx: startX,
+          sy: startY,
           tx: tc.x,
           ty: tc.y,
-          x: tc.x,
-          y: tc.y,
+          x: startX,
+          y: startY,
           vx: 0,
           vy: 0,
-          delay: rng() * 280,
+          delay: colWave + rng() * 140,
+          col: colIdx,
+          rainSeed: rng(),
           color:
-            sparklePick < 0.08
+            sparklePick < 0.09
               ? TOKENS.rust
-              : sparklePick < 0.14
+              : sparklePick < 0.17
               ? SERVICE_COLORS[Math.floor(rng() * SERVICE_COLORS.length)]
               : TOKENS.ink,
         });
@@ -291,22 +323,37 @@ export function HeroPixelCanvas({
           y: src.y,
           vx: 0,
           vy: 0,
-          delay: (dst.x / totalCols) * 240,
+          delay: (dst.x / totalCols) * 280 + rng() * 60,
+          col: Math.floor(dst.x),
+          rainSeed: rng(),
           color:
             sparklePick < 0.1
               ? TOKENS.rust
-              : sparklePick < 0.17
+              : sparklePick < 0.18
               ? SERVICE_COLORS[Math.floor(rng() * SERVICE_COLORS.length)]
               : TOKENS.ink,
         });
       }
     }
 
+    // Build light ambient matrix raindrops across the hero wordmark canvas
+    const dropCount = isMobile ? 12 : 22;
+    dropsRef.current = Array.from({ length: dropCount }, (_, idx) => ({
+      col: Math.floor((idx / dropCount) * totalCols + rng() * 2) % totalCols,
+      y: -rng() * totalRows * 1.4,
+      speed: 0.09 + rng() * 0.16,
+      len: 2 + Math.floor(rng() * 3),
+      color: idx % 3 === 0 ? TOKENS.green : MATRIX_ACCENTS[idx % MATRIX_ACCENTS.length],
+    }));
+
     particlesRef.current = nextParticles;
-    morphStartRef.current = performance.now();
+    // Start timer on the FIRST actual painted frame so slow initial loads never skip the intro
+    morphStartRef.current = null;
 
     let cssW = 0;
     let cssH = 0;
+    let isVisible = true;
+    let frameCount = 0;
 
     const sizeCanvas = () => {
       const rect = canvas.getBoundingClientRect();
@@ -323,8 +370,19 @@ export function HeroPixelCanvas({
     const ro = new ResizeObserver(sizeCanvas);
     ro.observe(canvas);
 
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              isVisible = entries.some((e) => e.isIntersecting);
+            },
+            { threshold: 0.02 },
+          )
+        : null;
+    io?.observe(canvas);
+
     const drawTick = () => {
-      if (cssW <= 0 || cssH <= 0) return;
+      if (!isVisible || cssW <= 0 || cssH <= 0) return;
       const cellW = cssW / totalCols;
       const cellH = cssH / totalRows;
 
@@ -345,8 +403,38 @@ export function HeroPixelCanvas({
         return;
       }
 
-      const elapsed = performance.now() - morphStartRef.current;
-      const duration = isAssemblingRef.current ? 720 : 620;
+      const now = performance.now();
+      if (morphStartRef.current === null) {
+        morphStartRef.current = now;
+      }
+      frameCount++;
+
+      // Subtle living matrix pixel streams in the background behind the wordmark
+      const drops = dropsRef.current;
+      for (let d = 0; d < drops.length; d++) {
+        const drop = drops[d];
+        drop.y += drop.speed;
+        if (drop.y - drop.len > totalRows + 1) {
+          drop.y = -2 - (d % 4) * 1.5;
+          drop.col = (drop.col + 7 + (frameCount % 5)) % totalCols;
+        }
+        for (let t = 0; t < drop.len; t++) {
+          const ry = Math.floor(drop.y - t);
+          if (ry < 0 || ry >= totalRows) continue;
+          ctx.globalAlpha = t === 0 ? 0.24 : 0.11 - t * 0.022;
+          ctx.fillStyle = t === 0 ? drop.color : TOKENS.ink;
+          ctx.fillRect(
+            Math.round(drop.col * cellW),
+            Math.round(ry * cellH),
+            Math.max(2, Math.ceil(cellW)),
+            Math.max(2, Math.ceil(cellH)),
+          );
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      const elapsed = now - morphStartRef.current;
+      const duration = isAssemblingRef.current ? 1050 : 680;
       const repelRadius = cellW * 4.2;
       const pxPtr = pointerRef.current.x;
       const pyPtr = pointerRef.current.y;
@@ -354,7 +442,7 @@ export function HeroPixelCanvas({
       for (let i = 0; i < particlesRef.current.length; i++) {
         const p = particlesRef.current[i];
         const rawT = Math.min(1, Math.max(0, (elapsed - p.delay) / duration));
-        const eased = 1 - Math.pow(1 - rawT, 3);
+        const eased = 1 - Math.pow(1 - rawT, 3.2);
         const baseX = p.sx + (p.tx - p.sx) * eased;
         const baseY = p.sy + (p.ty - p.sy) * eased;
 
@@ -375,21 +463,36 @@ export function HeroPixelCanvas({
 
         const fx = baseX + targetDx - p.x;
         const fy = baseY + targetDy - p.y;
-        p.vx = (p.vx + fx * 0.25) * 0.72;
-        p.vy = (p.vy + fy * 0.25) * 0.72;
+        p.vx = (p.vx + fx * 0.24) * 0.7;
+        p.vy = (p.vy + fy * 0.24) * 0.7;
         p.x += p.vx;
         p.y += p.vy;
 
-        ctx.fillStyle =
-          rawT > 0.92 && p.color !== TOKENS.ink && Math.random() < 0.02
-            ? TOKENS.ink
-            : p.color;
-        ctx.fillRect(
-          Math.round(p.x * cellW),
-          Math.round(p.y * cellH),
-          Math.max(2, Math.ceil(cellW)),
-          Math.max(2, Math.ceil(cellH)),
-        );
+        const cw = Math.max(2, Math.ceil(cellW));
+        const ch = Math.max(2, Math.ceil(cellH));
+
+        // Draw crisp falling matrix tail while particle is in flight
+        if (isAssemblingRef.current && rawT > 0 && rawT < 0.92 && Math.abs(p.vy) > 0.06) {
+          ctx.globalAlpha = (1 - rawT) * 0.36;
+          ctx.fillStyle = p.rainSeed < 0.45 ? TOKENS.green : p.color;
+          ctx.fillRect(Math.round(p.x * cellW), Math.round((p.y - 1.2) * cellH), cw, ch);
+          ctx.globalAlpha = (1 - rawT) * 0.18;
+          ctx.fillRect(Math.round(p.x * cellW), Math.round((p.y - 2.3) * cellH), cw, ch);
+          ctx.globalAlpha = 1;
+        }
+
+        // Brief bright matrix flash right as each pixel locks into the letterform
+        let drawColor = p.color;
+        if (isAssemblingRef.current && rawT > 0.02 && rawT < 0.78) {
+          drawColor = p.rainSeed < 0.32 ? TOKENS.green : p.rainSeed < 0.5 ? TOKENS.blue : p.color;
+        } else if (rawT > 0.95 && p.color !== TOKENS.ink && (frameCount + i) % 140 < 2) {
+          drawColor = MATRIX_ACCENTS[(frameCount + i) % MATRIX_ACCENTS.length];
+        } else if (rawT > 0.95 && p.color === TOKENS.ink && p.rainSeed > 0.96 && (frameCount + i * 7) % 210 < 3) {
+          drawColor = TOKENS.green;
+        }
+
+        ctx.fillStyle = drawColor;
+        ctx.fillRect(Math.round(p.x * cellW), Math.round(p.y * cellH), cw, ch);
       }
     };
 
@@ -400,8 +503,9 @@ export function HeroPixelCanvas({
     return () => {
       gsap.ticker.remove(drawTick);
       ro.disconnect();
+      io?.disconnect();
     };
-  }, [safeIdx, motionOn, isMobileLayout, activeItem]);
+  }, [safeIdx, motionOn, isMobileLayout, activeItem, replayNonce]);
 
   return (
     <figure className="w-full" data-testid="hero-pixel-canvas">
@@ -420,7 +524,7 @@ export function HeroPixelCanvas({
           aria-label={`Interactive pixel wordmark: ${activeItem.desktop}. Click to cycle highlights.`}
         />
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 mt-2 pt-2 border-t border-[var(--ink)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-2 border-t border-[var(--ink)]">
         <figcaption className="t-micro font-mono-tech text-[var(--ink)]">
           {activeItem.caption}
         </figcaption>
@@ -431,7 +535,7 @@ export function HeroPixelCanvas({
               type="button"
               onClick={() => onSelectCycle(i)}
               aria-pressed={safeIdx === i}
-              className={`px-2 py-1 text-xs font-mono-tech border border-[var(--ink)] transition-colors cursor-pointer ${
+              className={`px-1.5 py-1 text-[11px] font-mono-tech border border-[var(--ink)] transition-colors cursor-pointer whitespace-nowrap ${
                 safeIdx === i
                   ? 'bg-[var(--ink)] text-[var(--sodium)] font-semibold'
                   : 'bg-transparent text-[var(--ink)] hover:bg-[var(--paper)]'
@@ -440,6 +544,15 @@ export function HeroPixelCanvas({
               0{i + 1} · {item.desktop}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setReplayNonce((n) => n + 1)}
+            title="Replay matrix intro animation"
+            className="px-1.5 py-1 text-[11px] font-mono-tech border border-[var(--ink)] bg-transparent text-[var(--ink)] hover:bg-[var(--ink)] hover:text-[var(--sodium)] transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            <PixelIcon name="reset" size={10} />
+            <span>Replay</span>
+          </button>
         </div>
       </div>
     </figure>

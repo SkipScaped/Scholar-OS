@@ -73,6 +73,7 @@ import {
   LOCAL_HF_PRESETS,
   LOCAL_TEXT_PRESETS,
   LOCAL_VISION_PRESETS,
+  migrateVisionModelId,
   queryCloudProvider,
   queryPyTorchServer,
   requestPersistentStorage,
@@ -622,9 +623,14 @@ export const AiChatApp: React.FC<AiChatAppProps> = ({ state, updateState, onOpen
     [state.localHfModelId],
   );
 
-  const selectedVisionPreset = useMemo(
-    () => resolveModelPreset(state.localVisionModelId),
+  const effectiveVisionModelId = useMemo(
+    () => migrateVisionModelId(state.localVisionModelId),
     [state.localVisionModelId],
+  );
+
+  const selectedVisionPreset = useMemo(
+    () => resolveModelPreset(effectiveVisionModelId),
+    [effectiveVisionModelId],
   );
 
   const isTextPresetMatch = useMemo(
@@ -639,7 +645,7 @@ export const AiChatApp: React.FC<AiChatAppProps> = ({ state, updateState, onOpen
 
   const isCurrentVisionLoaded =
     modelSnap.status === 'ready' &&
-    modelSnap.modelId.toLowerCase() === state.localVisionModelId.trim().toLowerCase() &&
+    modelSnap.modelId.toLowerCase() === effectiveVisionModelId.toLowerCase() &&
     (state.localHfDevice === 'auto' || modelSnap.device === state.localHfDevice);
 
   const isAnyVisionLoaded = modelSnap.status === 'ready' && modelSnap.modality === 'vision';
@@ -871,9 +877,13 @@ export const AiChatApp: React.FC<AiChatAppProps> = ({ state, updateState, onOpen
     soundFx.playDockTap();
     setErrorMsg(null);
     setNeedsVisionAction(false);
+    const resolvedTargetId = migrateVisionModelId(targetModelId);
+    if (resolvedTargetId !== targetModelId.trim() && targetModelId.trim() === state.localVisionModelId.trim()) {
+      updateState((prev) => ({ ...prev, localVisionModelId: resolvedTargetId }));
+    }
     try {
       await initLocalModel(
-        targetModelId,
+        resolvedTargetId,
         'auto',
         deviceOverride ?? state.localHfDevice,
         state.offlineOnlyMode,

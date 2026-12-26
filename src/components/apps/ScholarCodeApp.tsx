@@ -1,14 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Editor from '@monaco-editor/react';
 import {
+  Blocks,
   CheckCircle2,
+  Command,
   Cpu,
   Download,
-  ExternalLink,
   FileCode2,
   FilePlus2,
   FileText,
-  PanelLeft,
+  FolderOpen,
+  GitBranch,
+  Monitor,
   Play,
+  RotateCcw,
+  Search,
+  Settings,
+  Sparkles,
   Store,
   Terminal as TerminalIcon,
   Trash2,
@@ -16,10 +24,15 @@ import {
 } from 'lucide-react';
 import type { ScholarState, VfsFile } from '../../utils/storage';
 import {
-  decodeBase64ToBytes,
+  CODE_RUNTIMES,
+  findRuntimeByFilename,
+  getMonacoLanguageForPath,
+  stripBasicTypeScript,
+  type CodeRuntimeSpec,
+} from '../../utils/codeRunnerCatalog';
+import {
   formatBytesCompact,
   inspectWindowsExecutable,
-  mapExtToVfsExt,
   quickCheckRustSyntax,
   type PeHeaderInfo,
 } from '../../utils/osRuntime';
@@ -28,21 +41,10 @@ import {
   createDefaultCodeFiles,
   detectCodeLanguage,
   executeTerminalCommand,
-  formatLanguageLabel,
   sanitizeWorkspacePath,
   TERMINAL_COMMANDS,
-  tokenizeLine,
-  type CodeFileLanguage,
   type CodeWorkspaceFile,
-  type TokenKind,
 } from '../../utils/scholarCodeLogic';
-import {
-  checkQuanta,
-  createStarterQuanta,
-  QUANTA_STARTER_TEMPLATES,
-  runQuanta,
-} from '../../utils/quantaLang';
-import { checkScholarScript, createStarterScholarScript, type SsSavedNoteRequest } from '../../utils/scholarScript';
 import {
   getCachedLocalModelIds,
   getLocalModelSnapshot,
@@ -50,10 +52,11 @@ import {
   subscribeLocalModel,
   type LocalModelSnapshot,
 } from '../../utils/localLlm';
+import { checkQuanta, QUANTA_STARTER_TEMPLATES } from '../../utils/quantaLang';
+import { checkScholarScript, createStarterScholarScript, type SsSavedNoteRequest } from '../../utils/scholarScript';
 import { getAcademicProfileSummary } from '../../utils/academicProfile';
 import { QuantaRunnerPanel } from '../QuantaRunnerPanel';
 import { ScholarScriptRunner } from '../ScholarScriptRunner';
-import { Button } from '../ui/button';
 
 interface ScholarCodeAppProps {
   state: ScholarState;
@@ -64,53 +67,22 @@ interface ScholarCodeAppProps {
   onSaveSsNote: (note: SsSavedNoteRequest) => void;
   onPublishDraftToStore?: (draft: { name: string; source: string }) => void;
   initialOpenPath?: string | null;
+  desktopOnlyBlocked?: boolean;
+  onSwitchMode?: (mode: 'desktop' | 'os') => void;
 }
 
-const TOKEN_CLS: Record<TokenKind, string> = {
-  plain: 'text-slate-100',
-  keyword: 'text-sky-400',
-  string: 'text-emerald-300',
-  number: 'text-amber-300',
-  comment: 'text-slate-500 italic',
-  heading: 'text-violet-300 font-semibold',
-  key: 'text-sky-300',
-  type: 'text-cyan-300',
-  operator: 'text-rose-300',
-};
-
-const HighlightLayer = React.memo<{ code: string; language: CodeFileLanguage }>(({ code, language }) => {
-  const lines = useMemo(() => code.split('\n'), [code]);
-  return (
-    <pre
-      aria-hidden="true"
-      className="pointer-events-none m-0 min-h-full w-full p-4 pl-14 font-mono text-[13px] leading-6 whitespace-pre break-normal"
-    >
-      {lines.map((line, i) => {
-        const tokens = tokenizeLine(line, language);
-        return (
-          <div key={i} className="relative min-h-[24px]">
-            <span className="absolute -left-11 w-8 select-none text-right text-[11px] text-slate-600 tabular-nums">
-              {i + 1}
-            </span>
-            {tokens.length === 0
-              ? ' '
-              : tokens.map((t, ti) => (
-                  <span key={ti} className={TOKEN_CLS[t.kind]}>
-                    {t.text}
-                  </span>
-                ))}
-          </div>
-        );
-      })}
-    </pre>
-  );
-});
-HighlightLayer.displayName = 'HighlightLayer';
+type ActivityPane = 'explorer' | 'search' | 'runtimes' | 'ai';
+type BottomTab = 'output' | 'terminal' | 'problems' | 'stdin' | 'preview';
 
 interface TermLine {
   id: string;
   text: string;
   tone?: 'normal' | 'muted' | 'accent' | 'success' | 'error';
+}
+
+interface OutputLine {
+  text: string;
+  tone: 'stdout' | 'stderr' | 'info' | 'success' | 'error';
 }
 
 export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
@@ -122,16 +94,27 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
   onSaveSsNote,
   onPublishDraftToStore,
   initialOpenPath,
+  desktopOnlyBlocked = false,
+  onSwitchMode,
 }) => {
   const files = state.codeFiles.length > 0 ? state.codeFiles : createDefaultCodeFiles();
+  const [activity, setActivity] = useState<ActivityPane>('explorer');
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [terminalOpen, setTerminalOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [bottomTab, setBottomTab] = useState<BottomTab>('output');
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
+  const [editorTheme, setEditorTheme] = useState<'vs-dark' | 'hc-black' | 'light'>('vs-dark');
+  const [fontSize, setFontSize] = useState(13);
+  const [minimapOn, setMinimapOn] = useState(true);
+  const [cursorPos, setCursorPos] = useState({ line: 1, col: 1 });
+
   const [openTabs, setOpenTabs] = useState<string[]>(() => {
-    const starter = files.find((f) => f.path.endsWith('hello_app.ss')) || files[0];
+    const starter = files.find((f) => f.path.endsWith('.py')) || files[0];
     return starter ? [starter.path] : [];
   });
   const [activePath, setActivePath] = useState<string>(() => {
-    const starter = files.find((f) => f.path.endsWith('hello_app.ss')) || files[0];
+    const starter = files.find((f) => f.path.endsWith('.py')) || files[0];
     return starter?.path || '';
   });
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -140,41 +123,41 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
 
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [newFileName, setNewFileName] = useState('');
-  const [checkBanner, setCheckBanner] = useState<{ ok: boolean; text: string } | null>(null);
-  const [previewPath, setPreviewPath] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [stdinText, setStdinText] = useState('');
+  const [isRunning, setIsRunning] = useState(false);
+  const [lastExitCode, setLastExitCode] = useState<number | null>(null);
+  const [lastExecMs, setLastExecMs] = useState<number | null>(null);
+  const [outputLines, setOutputLines] = useState<OutputLine[]>([
+    { text: 'VS Code Web (Scholar Code) ready — 30+ languages via sandbox & offline JS/HTML/TS/.ss/.qnt.', tone: 'info' },
+    { text: 'Click ▶ Run (or press Ctrl+Enter / F5) to execute the active file.', tone: 'info' },
+  ]);
+  const [problems, setProblems] = useState<Array<{ file: string; line: number; message: string }>>([]);
+  const [previewHtml, setPreviewHtml] = useState<string>('');
   const [previewRevision, setPreviewRevision] = useState(0);
-  const [vscodeOpen, setVscodeOpen] = useState(false);
   const [inspectedExe, setInspectedExe] = useState<{ file: VfsFile; info: PeHeaderInfo } | null>(null);
 
-  const downloadsFiles = useMemo(
-    () => state.vfsFiles.filter((f) => f.folderId === 'folder-downloads' && !f.trashed),
-    [state.vfsFiles],
-  );
+  // AI Code Assistant sidebar state
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiAnswer, setAiAnswer] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
 
+  // Terminal state
   const [cwd, setCwd] = useState('');
   const [termInput, setTermInput] = useState('');
   const [termHistory, setTermHistory] = useState<string[]>([]);
   const [historyIdx, setHistoryIdx] = useState(-1);
   const [termBusy, setTermBusy] = useState(false);
   const [termLines, setTermLines] = useState<TermLine[]>([
-    {
-      id: 'welcome-1',
-      text: 'Scholar Code Terminal · offline workspace (/workspace)',
-      tone: 'accent',
-    },
-    {
-      id: 'welcome-2',
-      text: 'Try: ls, ss check hello_app.ss, ss run hello_app.ss, models, sync-status, help',
-      tone: 'muted',
-    },
+    { id: 'w1', text: 'Scholar Code Integrated Terminal (/workspace)', tone: 'accent' },
+    { id: 'w2', text: 'Try: ls, run main.py, ss run hello_app.ss, models, help', tone: 'muted' },
   ]);
 
   const [modelSnap, setModelSnap] = useState<LocalModelSnapshot>(() => getLocalModelSnapshot());
   const [cachedModelIds, setCachedModelIds] = useState<string[]>([]);
-
-  const editorScrollRef = useRef<HTMLDivElement | null>(null);
   const termEndRef = useRef<HTMLDivElement | null>(null);
   const flushTimerRef = useRef<number | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   useEffect(() => subscribeLocalModel(setModelSnap), []);
   useEffect(() => {
@@ -182,20 +165,42 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
   }, [modelSnap.status]);
 
   useEffect(() => {
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.data && ev.data.__scholarCodeSandbox === true) {
+        const level = ev.data.level === 'error' ? 'stderr' : 'stdout';
+        setOutputLines((prev) => [...prev, { text: String(ev.data.text ?? ''), tone: level }]);
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
+
+  useEffect(() => {
     if (!initialOpenPath) return;
     if (files.some((f) => f.path === initialOpenPath)) {
       setOpenTabs((prev) => (prev.includes(initialOpenPath) ? prev : [...prev, initialOpenPath]));
       setActivePath(initialOpenPath);
-      if (initialOpenPath.endsWith('.ss')) {
-        setPreviewPath(initialOpenPath);
-      }
     }
   }, [initialOpenPath, files]);
 
+  // Global keyboard shortcuts inside VS Code clone (Ctrl+Shift+P palette, Ctrl+Enter / F5 run)
+  useEffect(() => {
+    if (desktopOnlyBlocked) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setCommandOpen((v) => !v);
+      } else if (e.key === 'Escape' && commandOpen) {
+        setCommandOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [commandOpen, desktopOnlyBlocked]);
+
   const flushDrafts = useCallback(() => {
     const pending = draftsRef.current;
-    const keys = Object.keys(pending);
-    if (keys.length === 0) return;
+    if (Object.keys(pending).length === 0) return;
     updateState((prev) => ({
       ...prev,
       codeFiles: prev.codeFiles.map((f) =>
@@ -219,9 +224,8 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
     (path: string): string => {
       if (Object.prototype.hasOwnProperty.call(drafts, path)) return drafts[path];
       if (path.startsWith('note:')) {
-        const noteId = path.slice(5);
-        const note = state.notes.find((n) => n.id === noteId);
-        return note ? `# ${note.title}\nSubject: ${note.subject} · ${note.topic}\n\n${note.content}` : '';
+        const note = state.notes.find((n) => n.id === path.slice(5));
+        return note ? `# ${note.title}\n\n${note.content}` : '';
       }
       return files.find((f) => f.path === path)?.content ?? '';
     },
@@ -234,28 +238,70 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
     [files, activePath, isReadOnlyTab],
   );
   const activeCode = activePath ? getFileContent(activePath) : '';
-  const activeLang: CodeFileLanguage = isReadOnlyTab
-    ? 'markdown'
-    : activeFile?.language ?? detectCodeLanguage(activePath);
-  const isSsFile = Boolean(activeFile && (activeFile.path.endsWith('.ss') || activeFile.language === 'scholarscript'));
-  const isQntFile = Boolean(activeFile && (activeFile.path.endsWith('.qnt') || activeFile.language === 'quanta'));
-  const isRsFile = Boolean(activeFile && (activeFile.path.endsWith('.rs') || activeFile.language === 'rust'));
+  const activeRuntime = useMemo(
+    () => (activeFile ? findRuntimeByFilename(activeFile.path) : undefined),
+    [activeFile],
+  );
+  const monacoLanguage = useMemo(
+    () => (isReadOnlyTab ? 'markdown' : getMonacoLanguageForPath(activePath)),
+    [activePath, isReadOnlyTab],
+  );
 
-  const handleCodeChange = (next: string) => {
-    if (!activeFile) return;
+  const downloadsFiles = useMemo(
+    () => state.vfsFiles.filter((f) => f.folderId === 'folder-downloads' && !f.trashed),
+    [state.vfsFiles],
+  );
+
+  // Desktop-Only gate
+  if (desktopOnlyBlocked) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center bg-[#1e1e1e] text-slate-100 p-6 text-center space-y-4">
+        <div className="w-14 h-14 rounded-2xl bg-[#007acc]/20 border border-[#007acc]/40 flex items-center justify-center">
+          <Monitor className="w-7 h-7 text-[#3794ff]" />
+        </div>
+        <div className="max-w-sm space-y-1.5">
+          <h2 className="text-lg font-bold">Desktop Only — VS Code Web</h2>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Scholar Code (VS Code for Web IDE with 30+ live language runners) is available exclusively in{' '}
+            <strong className="text-white">Desktop App Mode</strong> and{' '}
+            <strong className="text-white">Full OS Mode</strong>.
+          </p>
+        </div>
+        {onSwitchMode && (
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onSwitchMode('desktop')}
+              className="rounded-lg bg-[#007acc] hover:bg-[#0062a3] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+            >
+              Switch to Desktop App
+            </button>
+            <button
+              type="button"
+              onClick={() => onSwitchMode('os')}
+              className="rounded-lg border border-white/20 hover:bg-white/10 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+            >
+              Switch to Full OS
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const handleCodeChange = (next: string | undefined) => {
+    if (!activeFile || next === undefined) return;
     setDrafts((prev) => ({ ...prev, [activeFile.path]: next }));
-    setCheckBanner(null);
     if (flushTimerRef.current !== null) window.clearTimeout(flushTimerRef.current);
     flushTimerRef.current = window.setTimeout(() => {
       flushTimerRef.current = null;
       flushDrafts();
-    }, 400);
+    }, 350);
   };
 
   const openFile = (path: string) => {
     setOpenTabs((prev) => (prev.includes(path) ? prev : [...prev, path]));
     setActivePath(path);
-    setCheckBanner(null);
   };
 
   const closeTab = (path: string, e: React.MouseEvent) => {
@@ -263,45 +309,42 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
     flushDrafts();
     setOpenTabs((prev) => {
       const next = prev.filter((p) => p !== path);
-      if (activePath === path) {
-        setActivePath(next[next.length - 1] || '');
-      }
+      if (activePath === path) setActivePath(next[next.length - 1] || '');
       return next;
     });
   };
 
-  const handleCreateFile = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = sanitizeWorkspacePath(newFileName.trim());
-    if (!cleaned) return;
-    if (files.some((f) => f.path === cleaned)) {
-      openFile(cleaned);
-      setNewFileName('');
-      setNewFileOpen(false);
+  const createFileWithTemplate = (filename: string, content: string) => {
+    const rel = sanitizeWorkspacePath(filename);
+    if (!rel) return;
+    const existing = files.find((f) => f.path === rel);
+    if (existing) {
+      openFile(rel);
       return;
     }
-    const lang = detectCodeLanguage(cleaned);
-    const title = basenameOf(cleaned).replace(/\.(ss|qnt)$/i, '');
-    const initial =
-      lang === 'scholarscript'
-        ? createStarterScholarScript(title || 'My Scholar App')
-        : lang === 'quanta'
-        ? createStarterQuanta(title || 'quanta_script')
-        : `// ${cleaned}\n`;
     const created: CodeWorkspaceFile = {
       id: `code-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      path: cleaned,
-      name: basenameOf(cleaned),
-      language: lang,
-      content: initial,
+      path: rel,
+      name: basenameOf(rel),
+      language: detectCodeLanguage(rel),
+      content,
       updatedAt: new Date().toISOString(),
     };
-    updateState((prev) => ({
-      ...prev,
-      codeFiles: [...prev.codeFiles, created],
-      updatedAt: new Date().toISOString(),
-    }));
-    openFile(cleaned);
+    updateState((prev) => ({ ...prev, codeFiles: [...prev.codeFiles, created] }));
+    openFile(rel);
+  };
+
+  const handleCreateFile = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = newFileName.trim();
+    if (!raw) return;
+    const rt = findRuntimeByFilename(raw);
+    const content = rt
+      ? rt.starterCode
+      : raw.endsWith('.ss')
+      ? createStarterScholarScript(raw.replace(/\.ss$/i, ''))
+      : '';
+    createFileWithTemplate(raw, content);
     setNewFileName('');
     setNewFileOpen(false);
   };
@@ -311,181 +354,261 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
     updateState((prev) => ({
       ...prev,
       codeFiles: prev.codeFiles.filter((f) => f.path !== path),
-      updatedAt: new Date().toISOString(),
     }));
     setOpenTabs((prev) => prev.filter((p) => p !== path));
     if (activePath === path) setActivePath('');
-    if (previewPath === path) setPreviewPath(null);
   };
 
-  const handleCheckSs = () => {
-    if (!activeFile) return;
-    const diag = checkScholarScript(activeCode);
-    if (diag.ok) {
-      setCheckBanner({ ok: true, text: `${basenameOf(activeFile.path)}: syntax OK (${diag.statements} statements)` });
-    } else {
-      setCheckBanner({
-        ok: false,
-        text: `Line ${diag.error.line}:${diag.error.col} — ${diag.error.message}`,
-      });
-    }
-  };
-
-  const handleRunSs = () => {
-    if (!activeFile) return;
+  const runActiveFile = async (overridePath?: string) => {
+    const targetPath = overridePath || activePath;
+    if (!targetPath || targetPath.startsWith('note:')) return;
     flushDrafts();
-    const diag = checkScholarScript(activeCode);
-    if (!diag.ok) {
-      setCheckBanner({ ok: false, text: `Line ${diag.error.line}:${diag.error.col} — ${diag.error.message}` });
+    const code = getFileContent(targetPath);
+    const runtime = findRuntimeByFilename(targetPath);
+    setPanelOpen(true);
+    setProblems([]);
+    setLastExitCode(null);
+    setLastExecMs(null);
+
+    if (!runtime) {
+      setBottomTab('output');
+      setOutputLines([{ text: `No runner attached for "${targetPath}". Rename to .py, .js, .ts, .cpp, .c, .rs, .go, .java, .html, .ss, .qnt, etc.`, tone: 'stderr' }]);
       return;
     }
-    setCheckBanner({ ok: true, text: `Running ${basenameOf(activeFile.path)}` });
-    setPreviewPath(activeFile.path);
-    setPreviewRevision((r) => r + 1);
+
+    // 1. Offline HTML/CSS/JS Live Preview
+    if (runtime.backend === 'browser-html') {
+      setBottomTab('preview');
+      setPreviewHtml(code);
+      setPreviewRevision((v) => v + 1);
+      setLastExitCode(0);
+      setOutputLines([{ text: `Live preview updated for ${targetPath}`, tone: 'success' }]);
+      return;
+    }
+
+    // 2. Offline Markdown Preview
+    if (runtime.backend === 'browser-md') {
+      setBottomTab('preview');
+      const safe = code
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/^### (.*)$/gm, '<h3>$1</h3>')
+        .replace(/^## (.*)$/gm, '<h2>$1</h2>')
+        .replace(/^# (.*)$/gm, '<h1>$1</h1>')
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/`(.*?)`/g, '<code>$1</code>')
+        .replace(/\n/g, '<br/>');
+      setPreviewHtml(`<!doctype html><html><body style="font-family:system-ui;background:#1e1e1e;color:#e5e7eb;padding:20px;line-height:1.6">${safe}</body></html>`);
+      setPreviewRevision((v) => v + 1);
+      setLastExitCode(0);
+      return;
+    }
+
+    // 3. Offline JSON Validator
+    if (runtime.backend === 'browser-json') {
+      setBottomTab('output');
+      try {
+        const parsed = JSON.parse(code);
+        setLastExitCode(0);
+        setOutputLines([
+          { text: `✓ Valid JSON (${targetPath})`, tone: 'success' },
+          { text: JSON.stringify(parsed, null, 2), tone: 'stdout' },
+        ]);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Invalid JSON';
+        setLastExitCode(1);
+        setProblems([{ file: targetPath, line: 1, message: msg }]);
+        setOutputLines([{ text: `JSON Syntax Error: ${msg}`, tone: 'stderr' }]);
+      }
+      return;
+    }
+
+    // 4. Offline ScholarScript (.ss) or Quanta (.qnt)
+    if (runtime.backend === 'scholarscript') {
+      const check = checkScholarScript(code);
+      if (!check.ok) {
+        setBottomTab('problems');
+        setProblems([{ file: targetPath, line: check.error.line, message: check.error.message }]);
+        setLastExitCode(1);
+        return;
+      }
+      setBottomTab('preview');
+      setPreviewRevision((v) => v + 1);
+      setLastExitCode(0);
+      return;
+    }
+
+    if (runtime.backend === 'quanta') {
+      const check = checkQuanta(code);
+      if (!check.ok) {
+        setBottomTab('problems');
+        setProblems([
+          {
+            file: targetPath,
+            line: check.error?.line ?? 1,
+            message: check.error?.message ?? 'Quanta syntax error.',
+          },
+        ]);
+        setLastExitCode(1);
+        return;
+      }
+      setBottomTab('preview');
+      setPreviewRevision((v) => v + 1);
+      setLastExitCode(0);
+      return;
+    }
+
+    // 5. Offline Sandboxed JavaScript / TypeScript
+    if (runtime.backend === 'browser-js') {
+      setBottomTab('output');
+      const start = performance.now();
+      const jsSource = targetPath.endsWith('.ts') || targetPath.endsWith('.tsx')
+        ? stripBasicTypeScript(code)
+        : code;
+      setOutputLines([{ text: `Running ${targetPath} in local offline sandbox...`, tone: 'info' }]);
+      const escaped = jsSource.replace(/<\/script>/gi, '<\\/script>');
+      const runnerDoc = `<!doctype html><html><body><script>
+        const _send = (level, args) => parent.postMessage({ __scholarCodeSandbox: true, level, text: args.map(a => typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a)).join(' ') }, '*');
+        console.log = (...a) => _send('log', a);
+        console.info = (...a) => _send('log', a);
+        console.warn = (...a) => _send('error', a);
+        console.error = (...a) => _send('error', a);
+        try {
+          ${escaped}
+        } catch (err) {
+          _send('error', [err && err.stack ? err.stack : String(err)]);
+        }
+      <\/script></body></html>`;
+      setPreviewHtml(runnerDoc);
+      setPreviewRevision((v) => v + 1);
+      setLastExecMs(Math.round(performance.now() - start));
+      setLastExitCode(0);
+      return;
+    }
+
+    // 6. Remote Sandboxed Execution via /api/code/run (Compiler Explorer)
+    if (runtime.backend === 'godbolt' && runtime.godboltCompilerId) {
+      setBottomTab('output');
+      setIsRunning(true);
+      setOutputLines([{ text: `Compiling & running ${targetPath} with ${runtime.label}...`, tone: 'info' }]);
+      try {
+        const res = await fetch('/api/code/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            compilerId: runtime.godboltCompilerId,
+            source: code,
+            stdin: stdinText,
+          }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          stdout?: string;
+          stderr?: string;
+          compileError?: string;
+          exitCode?: number;
+          execTimeMs?: number;
+          timedOut?: boolean;
+        };
+        if (!res.ok || !data.ok) {
+          setLastExitCode(1);
+          setOutputLines([{ text: data.error || 'Execution failed.', tone: 'error' }]);
+          setProblems([{ file: targetPath, line: 1, message: data.error || 'Execution failed.' }]);
+          return;
+        }
+        const lines: OutputLine[] = [];
+        if (data.compileError) {
+          lines.push({ text: '── Compile Errors ──', tone: 'stderr' });
+          lines.push({ text: data.compileError, tone: 'stderr' });
+          setProblems([{ file: targetPath, line: 1, message: data.compileError.slice(0, 260) }]);
+        }
+        if (data.stdout) lines.push({ text: data.stdout, tone: 'stdout' });
+        if (data.stderr) lines.push({ text: data.stderr, tone: 'stderr' });
+        if (!data.stdout && !data.stderr && !data.compileError) {
+          lines.push({ text: '(Program finished with no output)', tone: 'info' });
+        }
+        lines.push({
+          text: `── Exited with code ${data.exitCode ?? 0} in ${data.execTimeMs ?? 0} ms${data.timedOut ? ' (TIMED OUT)' : ''} ──`,
+          tone: (data.exitCode ?? 0) === 0 ? 'success' : 'error',
+        });
+        setOutputLines(lines);
+        setLastExitCode(data.exitCode ?? 0);
+        setLastExecMs(data.execTimeMs ?? 0);
+      } catch (err) {
+        setLastExitCode(1);
+        setOutputLines([
+          {
+            text: err instanceof Error ? err.message : 'Network error reaching code runner.',
+            tone: 'error',
+          },
+        ]);
+      } finally {
+        setIsRunning(false);
+      }
+    }
   };
 
-  const handleCheckQnt = () => {
-    if (!activeFile) return;
-    const diag = checkQuanta(activeCode);
-    if (diag.ok) {
-      setCheckBanner({ ok: true, text: `${basenameOf(activeFile.path)}: Quanta syntax OK (${diag.statements} statements)` });
-    } else if (diag.error) {
-      setCheckBanner({
-        ok: false,
-        text: `Line ${diag.error.line}:${diag.error.col} — ${diag.error.message}`,
+  const handleAskAi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!aiPrompt.trim() || aiBusy) return;
+    setAiBusy(true);
+    setAiAnswer('');
+    try {
+      const prof = getAcademicProfileSummary(state.academicProfile);
+      const out = await runUnifiedText({
+        state,
+        prompt: `File: ${activePath} (${monacoLanguage})\n\`\`\`\n${activeCode.slice(0, 4000)}\n\`\`\`\n\nRequest: ${aiPrompt.trim()}`,
+        profileSummary: prof.compactLabel,
+        maxNewTokens: 480,
       });
+      setAiAnswer(out.text);
+    } catch (err) {
+      setAiAnswer(err instanceof Error ? err.message : 'AI request failed.');
+    } finally {
+      setAiBusy(false);
     }
   };
-
-  const handleCheckRs = () => {
-    if (!activeFile) return;
-    const check = quickCheckRustSyntax(activeCode);
-    if (check.ok) {
-      setCheckBanner({
-        ok: true,
-        text: `${basenameOf(activeFile.path)}: braces/strings OK (run local rustc/cargo for full borrow-check)`,
-      });
-    } else {
-      setCheckBanner({ ok: false, text: check.issues.join(' · ') });
-    }
-  };
-
-  const inspectDownloadAsExe = useCallback((file: VfsFile) => {
-    let info: PeHeaderInfo;
-    if (file.dataUrl && file.dataUrl.includes(',')) {
-      const b64 = file.dataUrl.split(',')[1] || '';
-      info = inspectWindowsExecutable(decodeBase64ToBytes(b64), file.name);
-    } else {
-      // Fallback: parse metadata note saved with larger executables
-      info = {
-        isValidPe: /\.exe$/i.test(file.name),
-        format: 'Stored in OS /Downloads',
-        architecture: 'Saved metadata only (>1.5 MB binary)',
-        subsystem: 'Windows Executable',
-        sections: [],
-        timestampUnix: 0,
-        wineCommand: `wine ~/Downloads/${file.name}`,
-        notes:
-          file.content ||
-          'Binary exceeds inline PE storage cap. Keep it in /Downloads or export to Linux and launch via Wine/Bottles.',
-      };
-    }
-    setInspectedExe({ file, info });
-    setVscodeOpen(false);
-    setPreviewPath(null);
-  }, []);
-
-  const handleOpenQuantaTemplate = (filename: string, code: string) => {
-    const cleaned = sanitizeWorkspacePath(filename);
-    if (!cleaned) return;
-    const existing = files.find((f) => f.path === cleaned);
-    if (existing) {
-      openFile(existing.path);
-      return;
-    }
-    const created: CodeWorkspaceFile = {
-      id: `code-qnt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      path: cleaned,
-      name: basenameOf(cleaned),
-      language: 'quanta',
-      content: code,
-      updatedAt: new Date().toISOString(),
-    };
-    updateState((prev) => ({
-      ...prev,
-      codeFiles: [created, ...prev.codeFiles],
-      updatedAt: new Date().toISOString(),
-    }));
-    openFile(cleaned);
-  };
-
-  const appendLines = useCallback((entries: Array<{ text: string; tone?: TermLine['tone'] }>) => {
-    const base = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setTermLines((prev) => [
-      ...prev.slice(-180),
-      ...entries.map((e, i) => ({ id: `${base}-${i}`, text: e.text, tone: e.tone })),
-    ]);
-  }, []);
-
-  const handleRunQnt = () => {
-    if (!activeFile) return;
-    flushDrafts();
-    const res = runQuanta(activeCode);
-    setTerminalOpen(true);
-    const label = basenameOf(activeFile.path);
-    if (!res.ok && res.error) {
-      setCheckBanner({ ok: false, text: `Line ${res.error.line}:${res.error.col} — ${res.error.message}` });
-      appendLines([
-        { text: `quanta run ${label}`, tone: 'accent' },
-        ...res.output.map((line) => ({ text: line })),
-        { text: `Error at line ${res.error.line}:${res.error.col}: ${res.error.message}`, tone: 'error' },
-      ]);
-      return;
-    }
-    setCheckBanner({
-      ok: true,
-      text: `Quanta finished ${label} · ${res.steps.toLocaleString()} steps · ${res.elapsedMs.toFixed(1)} ms${
-        res.plots.length > 0 ? ` · ${res.plots.length} plot${res.plots.length === 1 ? '' : 's'}` : ''
-      }`,
-    });
-    appendLines([
-      { text: `quanta run ${label}`, tone: 'accent' },
-      ...(res.output.length > 0 ? res.output.map((line) => ({ text: line })) : [{ text: '(no output)' }]),
-      { text: `✓ Completed in ${res.elapsedMs.toFixed(1)} ms (${res.steps.toLocaleString()} steps)`, tone: 'success' },
-    ]);
-    setPreviewPath(activeFile.path);
-    setPreviewRevision((r) => r + 1);
-  };
-
-  useEffect(() => {
-    termEndRef.current?.scrollIntoView({ block: 'end' });
-  }, [termLines, terminalOpen]);
 
   const handleRunTerminal = async (e: React.FormEvent) => {
     e.preventDefault();
     const raw = termInput.trim();
     if (!raw || termBusy) return;
     setTermInput('');
+    setTermHistory((prev) => [raw, ...prev].slice(0, 50));
     setHistoryIdx(-1);
-    setTermHistory((prev) => [raw, ...prev.filter((h) => h !== raw)].slice(0, 50));
 
-    const promptPrefix = cwd ? `/workspace/${cwd}` : '/workspace';
-    appendLines([{ text: `$ ${promptPrefix} > ${raw}`, tone: 'accent' }]);
+    const append = (rows: Array<{ text: string; tone?: TermLine['tone'] }>) => {
+      setTermLines((prev) => [
+        ...prev,
+        ...rows.map((r, i) => ({ id: `${Date.now()}-${Math.random()}-${i}`, text: r.text, tone: r.tone })),
+      ]);
+      window.setTimeout(() => termEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 30);
+    };
 
-    // Merge pending drafts so terminal reads latest edits
-    const effectiveFiles = files.map((f) =>
-      Object.prototype.hasOwnProperty.call(draftsRef.current, f.path)
-        ? { ...f, content: draftsRef.current[f.path] }
-        : f,
-    );
-    const todayKey = new Date().toISOString().slice(0, 10);
+    append([{ text: `$ ${raw}`, tone: 'accent' }]);
+
+    // Convenience: `run <file>` inside integrated terminal
+    if (raw.toLowerCase().startsWith('run ')) {
+      const target = raw.slice(4).trim();
+      const found = files.find((f) => f.path === target || f.name === target);
+      if (found) {
+        openFile(found.path);
+        void runActiveFile(found.path);
+        append([{ text: `Running ${found.path} in Output panel...`, tone: 'success' }]);
+      } else {
+        append([{ text: `run: file not found: ${target}`, tone: 'error' }]);
+      }
+      return;
+    }
 
     const res = executeTerminalCommand(raw, {
       cwd,
-      files: effectiveFiles,
+      files,
       notes: state.notes,
       profile: state.academicProfile,
-      displayName: state.lockSecurity.displayName || 'Scholar',
+      displayName: state.lockSecurity.displayName,
       aiEngine: state.aiEngine,
       localHfModelId: state.localHfModelId,
       localVisionModelId: state.localVisionModelId,
@@ -498,450 +621,422 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
       cachedModelIds,
       signedInEmail: userEmail,
       pendingSyncKeys,
-      todayHealthLog: state.healthLogs[todayKey],
       healthGoals: state.healthGoals,
-      downloads: downloadsFiles.map((f) => ({
-        id: f.id,
-        name: f.name,
-        sizeBytes: f.sizeBytes,
-        content: f.content,
-        mimeType: f.mimeType,
-        ext: f.ext,
-        dataUrl: f.dataUrl,
-      })),
+      downloads: downloadsFiles,
     });
 
-    if (res.clear) {
-      setTermLines([]);
-    }
-    if (res.lines.length > 0) {
-      appendLines(res.lines);
-    }
-    if (typeof res.nextCwd === 'string') {
-      setCwd(res.nextCwd);
-    }
-    if (res.nextFiles) {
-      updateState((prev) => ({
-        ...prev,
-        codeFiles: res.nextFiles!,
-        updatedAt: new Date().toISOString(),
-      }));
-      setDrafts({});
-    }
-    if (res.openFilePath) {
-      openFile(res.openFilePath);
-    }
-    if (res.runSsPath) {
-      openFile(res.runSsPath);
-      setPreviewPath(res.runSsPath);
-      setPreviewRevision((r) => r + 1);
-    }
-    if (res.openVscodePanel) {
-      setVscodeOpen(true);
-      setInspectedExe(null);
-      setPreviewPath(null);
-    }
+    if (res.clear) setTermLines([]);
+    if (res.lines.length > 0) append(res.lines);
+    if (res.nextCwd !== undefined) setCwd(res.nextCwd);
+    if (res.nextFiles) updateState((prev) => ({ ...prev, codeFiles: res.nextFiles! }));
+    if (res.openFilePath) openFile(res.openFilePath);
+    if (res.runSsPath) void runActiveFile(res.runSsPath);
     if (res.inspectExeId) {
-      const target = downloadsFiles.find((d) => d.id === res.inspectExeId);
-      if (target) {
-        inspectDownloadAsExe(target);
+      const dl = downloadsFiles.find((d) => d.id === res.inspectExeId);
+      if (dl) {
+        const info = inspectWindowsExecutable(new Uint8Array(0), dl.name);
+        setInspectedExe({ file: dl, info });
       }
     }
-
-    if (res.asyncDownloadUrl) {
-      setTermBusy(true);
-      try {
-        const dlRes = await fetch('/api/browser/download', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: res.asyncDownloadUrl }),
-        });
-        const data = (await dlRes.json()) as {
-          url?: string;
-          filename?: string;
-          mimeType?: string;
-          sizeBytes?: number;
-          sha256?: string;
-          isText?: boolean;
-          textContent?: string | null;
-          base64?: string | null;
-          peHeader?: {
-            isValidPe: boolean;
-            format: string;
-            architecture: string;
-            subsystem: string;
-            sections: string[];
-          } | null;
-          error?: string;
-        };
-        if (!dlRes.ok || !data.filename) {
-          throw new Error(data.error || 'Download failed');
-        }
-        const newFile: VfsFile = {
-          id: `vfs-dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          folderId: 'folder-downloads',
-          name: data.filename,
-          ext: mapExtToVfsExt(data.filename),
-          mimeType: data.mimeType || 'application/octet-stream',
-          content: data.isText
-            ? data.textContent || ''
-            : data.peHeader
-            ? `PE Executable: ${data.peHeader.format} · ${data.peHeader.architecture} · ${data.peHeader.subsystem}\nSections: ${data.peHeader.sections.join(', ') || 'none'}\nSHA-256: ${data.sha256}\nSource: ${data.url}\nWine launch: wine ~/Downloads/${data.filename}`
-            : `Downloaded inside Scholar OS /Downloads\nSource: ${data.url}\nSize: ${formatBytesCompact(data.sizeBytes || 0)}\nSHA-256: ${data.sha256}`,
-          dataUrl: data.base64 ? `data:${data.mimeType || 'application/octet-stream'};base64,${data.base64}` : undefined,
-          sizeBytes: data.sizeBytes || 0,
-          trashed: false,
-          updatedAt: new Date().toISOString(),
-        };
-        updateState((prev) => ({
-          ...prev,
-          vfsFiles: [newFile, ...prev.vfsFiles],
-          updatedAt: new Date().toISOString(),
-        }));
-        appendLines([
-          { text: `✓ Saved to /Downloads/${data.filename} (${formatBytesCompact(data.sizeBytes || 0)})`, tone: 'success' },
-          { text: `  SHA-256: ${(data.sha256 || '').slice(0, 24)}…`, tone: 'muted' },
-        ]);
-        if (data.peHeader?.isValidPe) {
-          appendLines([
-            { text: `  PE Header: ${data.peHeader.format} · ${data.peHeader.architecture} · ${data.peHeader.subsystem}`, tone: 'accent' },
-            { text: `  Linux launch: wine ~/Downloads/${data.filename}`, tone: 'muted' },
-          ]);
-        }
-      } catch (err) {
-        appendLines([
-          { text: err instanceof Error ? err.message : 'Download failed.', tone: 'error' },
-        ]);
-      } finally {
-        setTermBusy(false);
-      }
-    }
-
     if (res.asyncAiPrompt) {
       setTermBusy(true);
-      appendLines([{ text: 'Running AI request...', tone: 'muted' }]);
       try {
-        const prof = getAcademicProfileSummary(state.academicProfile);
-        const out = await runUnifiedText({
-          state,
-          prompt: res.asyncAiPrompt,
-          profileSummary: prof.compactLabel,
-          maxNewTokens: 220,
-        });
-        appendLines([
-          { text: `[${out.engine}]`, tone: 'success' },
-          ...out.text.split('\n').map((line) => ({ text: line, tone: 'normal' as const })),
-        ]);
+        const out = await runUnifiedText({ state, prompt: res.asyncAiPrompt, maxNewTokens: 220 });
+        append(out.text.split('\n').map((t) => ({ text: t })));
       } catch (err) {
-        appendLines([
-          { text: err instanceof Error ? err.message : 'AI command failed.', tone: 'error' },
-        ]);
+        append([{ text: err instanceof Error ? err.message : 'AI error', tone: 'error' }]);
       } finally {
         setTermBusy(false);
       }
     }
   };
 
-  const handleTermKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (termHistory.length === 0) return;
-      const nextIdx = Math.min(termHistory.length - 1, historyIdx + 1);
-      setHistoryIdx(nextIdx);
-      setTermInput(termHistory[nextIdx]);
-    } else if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (historyIdx <= 0) {
-        setHistoryIdx(-1);
-        setTermInput('');
-      } else {
-        const nextIdx = historyIdx - 1;
-        setHistoryIdx(nextIdx);
-        setTermInput(termHistory[nextIdx]);
-      }
-    } else if (e.key === 'Tab') {
-      e.preventDefault();
-      const first = termInput.trim().toLowerCase();
-      if (!first) return;
-      const match = TERMINAL_COMMANDS.find((c) => c.startsWith(first));
-      if (match) setTermInput(`${match} `);
+  const searchMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const hits: Array<{ path: string; line: number; text: string }> = [];
+    for (const f of files) {
+      const lines = getFileContent(f.path).split('\n');
+      lines.forEach((line, idx) => {
+        if (line.toLowerCase().includes(q)) {
+          hits.push({ path: f.path, line: idx + 1, text: line.trim() });
+        }
+      });
     }
-  };
+    return hits.slice(0, 80);
+  }, [searchQuery, files, getFileContent]);
 
-  const previewSource = previewPath ? getFileContent(previewPath) : '';
+  const commands = [
+    { label: 'Run Active File (F5)', action: () => void runActiveFile() },
+    { label: 'New File...', action: () => { setActivity('explorer'); setSidebarOpen(true); setNewFileOpen(true); } },
+    { label: 'Toggle Sidebar', action: () => setSidebarOpen((v) => !v) },
+    { label: 'Toggle Bottom Panel', action: () => setPanelOpen((v) => !v) },
+    { label: 'Toggle Minimap', action: () => setMinimapOn((v) => !v) },
+    { label: 'Theme: Dark+ (VS Code)', action: () => setEditorTheme('vs-dark') },
+    { label: 'Theme: High Contrast', action: () => setEditorTheme('hc-black') },
+    { label: 'Theme: Light+', action: () => setEditorTheme('light') },
+    { label: 'Font Size: 12px', action: () => setFontSize(12) },
+    { label: 'Font Size: 14px', action: () => setFontSize(14) },
+    { label: 'Font Size: 16px', action: () => setFontSize(16) },
+    ...CODE_RUNTIMES.slice(0, 12).map((rt) => ({
+      label: `New ${rt.label} File (${rt.defaultFilename})`,
+      action: () => createFileWithTemplate(rt.defaultFilename, rt.starterCode),
+    })),
+  ].filter((c) => !commandQuery.trim() || c.label.toLowerCase().includes(commandQuery.trim().toLowerCase()));
+
+  const isSsOrQnt = Boolean(activeFile && (activeFile.path.endsWith('.ss') || activeFile.path.endsWith('.qnt')));
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#070b13] text-slate-100">
-      {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-slate-950/75 px-3 py-1.5">
-        <div className="flex items-center gap-1.5">
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 w-7 p-0"
-            onClick={() => setSidebarOpen((v) => !v)}
-            aria-label="Toggle explorer sidebar"
+    <div className="relative flex h-full min-h-0 flex-col bg-[#1e1e1e] text-[#cccccc] font-sans">
+      {/* VS Code Top Title Bar */}
+      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[#2b2b2b] bg-[#323233] px-2.5 text-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-semibold text-[#e5e7eb] shrink-0">VS Code Web</span>
+          <button
+            type="button"
+            onClick={() => setCommandOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 rounded bg-[#3c3c3c] hover:bg-[#464647] border border-[#4a4a4a] px-3 py-0.5 text-[11px] text-[#cccccc] cursor-pointer max-w-[260px]"
           >
-            <PanelLeft className="h-4 w-4" />
-          </Button>
-          <span className="text-xs font-semibold text-white">Scholar Code</span>
-          {activeFile && (
-            <span className="text-[11px] text-slate-400">
-              · {formatLanguageLabel(activeLang)}
-            </span>
-          )}
+            <Command className="w-3 h-3 shrink-0" />
+            <span className="truncate">Command Palette (Ctrl+Shift+P)</span>
+          </button>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {isSsFile && activeFile && (
-            <>
-              <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={handleCheckSs}>
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                Check .ss
-              </Button>
-              <Button size="sm" variant="default" className="h-7 gap-1 px-2.5 text-xs" onClick={handleRunSs}>
-                <Play className="h-3 w-3" />
-                Run .ss
-              </Button>
-              {onPublishDraftToStore && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="h-7 gap-1 px-2 text-xs"
-                  onClick={() => {
-                    flushDrafts();
-                    onPublishDraftToStore({
-                      name: basenameOf(activeFile.path).replace(/\.ss$/i, ''),
-                      source: activeCode,
-                    });
-                  }}
-                >
-                  <Store className="h-3 w-3" />
-                  Publish
-                </Button>
-              )}
-            </>
-          )}
-          {isQntFile && activeFile && (
-            <>
-              <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={handleCheckQnt}>
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                Check .qnt
-              </Button>
-              <Button size="sm" variant="default" className="h-7 gap-1 px-2.5 text-xs" onClick={handleRunQnt}>
-                <Play className="h-3 w-3" />
-                Run .qnt
-              </Button>
-              {onPublishDraftToStore && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="h-7 gap-1 px-2 text-xs"
-                  onClick={() => {
-                    flushDrafts();
-                    onPublishDraftToStore({
-                      name: basenameOf(activeFile.path),
-                      source: activeCode,
-                    });
-                  }}
-                >
-                  <Store className="h-3 w-3" />
-                  Publish
-                </Button>
-              )}
-            </>
-          )}
-          {isRsFile && activeFile && (
-            <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={handleCheckRs}>
-              <CheckCircle2 className="h-3.5 w-3.5 text-amber-400" />
-              Check .rs
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 gap-1 px-2 text-xs"
-            onClick={() => {
-              setVscodeOpen((v) => !v);
-              setInspectedExe(null);
-            }}
-            title="Open VS Code Web launcher"
-          >
-            <ExternalLink className="h-3.5 w-3.5 text-sky-400" />
-            VS Code
-          </Button>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Quick Language File Launcher */}
           <select
-            aria-label="Open Quanta template"
+            aria-label="Create file for any language"
             defaultValue=""
             onChange={(e) => {
-              const tpl = QUANTA_STARTER_TEMPLATES.find((t) => t.filename === e.target.value);
-              if (tpl) handleOpenQuantaTemplate(tpl.filename, tpl.code);
+              const rt = CODE_RUNTIMES.find((r) => r.id === e.target.value);
+              if (rt) createFileWithTemplate(`${rt.id}_${Date.now().toString().slice(-3)}${rt.extensions[0]}`, rt.starterCode);
               e.target.value = '';
             }}
-            className="h-7 rounded-lg border border-white/15 bg-slate-900/80 px-2 text-[11px] text-slate-200 outline-none cursor-pointer"
+            className="h-6 rounded bg-[#3c3c3c] border border-[#4a4a4a] px-1.5 text-[11px] text-[#e5e7eb] outline-none cursor-pointer"
           >
-            <option value="">+ Quanta (.qnt)</option>
-            {QUANTA_STARTER_TEMPLATES.map((tpl) => (
-              <option key={tpl.filename} value={tpl.filename}>
-                {tpl.title}
+            <option value="">+ Any Language ({CODE_RUNTIMES.length})</option>
+            {CODE_RUNTIMES.map((rt) => (
+              <option key={rt.id} value={rt.id}>
+                {rt.label} ({rt.badge})
               </option>
             ))}
           </select>
-          <Button
-            size="sm"
-            variant={terminalOpen ? 'secondary' : 'ghost'}
-            className="h-7 gap-1 px-2 text-xs"
-            onClick={() => setTerminalOpen((v) => !v)}
+
+          <button
+            type="button"
+            disabled={isRunning || !activeFile}
+            onClick={() => void runActiveFile()}
+            className="inline-flex h-6 items-center gap-1 rounded bg-[#0e639c] hover:bg-[#1177bb] disabled:opacity-50 px-2.5 text-[11px] font-semibold text-white cursor-pointer"
           >
-            <TerminalIcon className="h-3.5 w-3.5" />
-            Terminal
-          </Button>
+            <Play className="w-3 h-3 fill-current" />
+            {isRunning ? 'Running...' : 'Run'}
+          </button>
+
+          {activeFile?.path.endsWith('.rs') && (
+            <button
+              type="button"
+              onClick={() => {
+                const res = quickCheckRustSyntax(activeCode);
+                setPanelOpen(true);
+                setBottomTab('output');
+                setOutputLines([{ text: res.ok ? '✓ Rust syntax check passed.' : res.issues.join('\n'), tone: res.ok ? 'success' : 'stderr' }]);
+              }}
+              className="hidden md:inline-flex h-6 items-center gap-1 rounded bg-[#3c3c3c] hover:bg-[#4a4a4a] px-2 text-[11px] cursor-pointer"
+            >
+              <CheckCircle2 className="w-3 h-3 text-amber-400" />
+              Check
+            </button>
+          )}
+
+          {isSsOrQnt && onPublishDraftToStore && activeFile && (
+            <button
+              type="button"
+              onClick={() => {
+                flushDrafts();
+                onPublishDraftToStore({ name: basenameOf(activeFile.path), source: activeCode });
+              }}
+              className="hidden md:inline-flex h-6 items-center gap-1 rounded bg-[#3c3c3c] hover:bg-[#4a4a4a] px-2 text-[11px] cursor-pointer"
+            >
+              <Store className="w-3 h-3" />
+              Publish
+            </button>
+          )}
+
+          <a
+            href="https://vscode.dev"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Launch full VS Code for the Web in a new tab (Microsoft blocks iframe embedding)"
+            className="hidden sm:inline-flex h-6 items-center gap-1 rounded bg-[#007acc]/20 hover:bg-[#007acc]/35 border border-[#007acc]/50 px-2 text-[11px] font-semibold text-[#7cc7ff] no-underline"
+          >
+            <span>Open vscode.dev ↗</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={() => setPanelOpen((v) => !v)}
+            aria-label="Toggle bottom panel"
+            className={`h-6 w-6 rounded inline-flex items-center justify-center cursor-pointer ${
+              panelOpen ? 'bg-[#007acc]/30 text-white' : 'hover:bg-[#464647]'
+            }`}
+          >
+            <TerminalIcon className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 
-      {/* Main Split */}
+      {/* Main VS Code Workbench */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Left Activity Bar */}
+        <nav aria-label="Activity Bar" className="flex w-11 shrink-0 flex-col items-center justify-between border-r border-[#2b2b2b] bg-[#333333] py-1.5">
+          <div className="flex flex-col items-center gap-1">
+            {(
+              [
+                ['explorer', 'Explorer', FolderOpen],
+                ['search', 'Search Files', Search],
+                ['runtimes', 'Languages & Runtimes', Blocks],
+                ['ai', 'AI Code Assistant', Sparkles],
+              ] as const
+            ).map(([id, title, Icon]) => {
+              const active = sidebarOpen && activity === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  title={title}
+                  onClick={() => {
+                    if (activity === id && sidebarOpen) setSidebarOpen(false);
+                    else {
+                      setActivity(id);
+                      setSidebarOpen(true);
+                    }
+                  }}
+                  className={`relative flex h-9 w-9 items-center justify-center cursor-pointer transition ${
+                    active ? 'text-white' : 'text-[#858585] hover:text-white'
+                  }`}
+                >
+                  {active && <span className="absolute left-0 top-1 bottom-1 w-0.5 bg-white" />}
+                  <Icon className="w-5 h-5" />
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            title="Editor Settings (Command Palette)"
+            onClick={() => setCommandOpen(true)}
+            className="flex h-9 w-9 items-center justify-center text-[#858585] hover:text-white cursor-pointer"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </nav>
+
+        {/* Side Bar */}
         {sidebarOpen && (
-          <aside className="flex w-52 shrink-0 flex-col border-r border-white/10 bg-slate-950/55">
-            <div className="flex items-center justify-between px-3 py-2 text-[11px] font-medium uppercase tracking-wider text-slate-400">
-              <span>Explorer</span>
-              <button
-                type="button"
-                onClick={() => setNewFileOpen((v) => !v)}
-                className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
-                aria-label="New file"
-              >
-                <FilePlus2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            {newFileOpen && (
-              <form onSubmit={handleCreateFile} className="px-2 pb-2">
-                <input
-                  autoFocus
-                  value={newFileName}
-                  onChange={(e) => setNewFileName(e.target.value)}
-                  placeholder="app.ss or main.py"
-                  className="w-full rounded border border-sky-400/50 bg-slate-900 px-2 py-1 text-xs text-white focus:outline-none"
-                />
-              </form>
-            )}
-            <div className="flex-1 overflow-y-auto px-1.5 pb-3 space-y-0.5">
-              {files.map((f) => {
-                const active = f.path === activePath;
-                return (
-                  <div
-                    key={f.id}
-                    onClick={() => openFile(f.path)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => e.key === 'Enter' && openFile(f.path)}
-                    className={`group flex cursor-pointer items-center justify-between rounded-md px-2 py-1 text-xs ${
-                      active ? 'bg-sky-500/20 text-white font-medium' : 'text-slate-300 hover:bg-white/5'
-                    }`}
+          <aside className="flex w-60 shrink-0 flex-col border-r border-[#2b2b2b] bg-[#252526]">
+            {activity === 'explorer' && (
+              <>
+                <div className="flex items-center justify-between px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#bbbbbb]">
+                  <span>Explorer</span>
+                  <button
+                    type="button"
+                    onClick={() => setNewFileOpen((v) => !v)}
+                    title="New File"
+                    className="rounded p-0.5 hover:bg-[#37373d] cursor-pointer"
                   >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <FileCode2
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          f.path.endsWith('.ss') ? 'text-amber-400' : 'text-sky-400'
-                        }`}
-                      />
-                      <span className="truncate">{f.path}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteFile(f.path, e)}
-                      className="hidden rounded p-0.5 text-slate-500 hover:text-rose-400 group-hover:block"
-                      aria-label={`Delete ${f.path}`}
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </div>
-                );
-              })}
-
-              {downloadsFiles.length > 0 && (
-                <div className="pt-3">
-                  <div className="px-2 pb-1 text-[10px] font-medium uppercase tracking-wider text-sky-400 flex items-center gap-1">
-                    <Download className="h-3 w-3" />
-                    OS /Downloads ({downloadsFiles.length})
-                  </div>
-                  {downloadsFiles.slice(0, 12).map((dl) => {
-                    const isExe = /\.(exe|msi|dll)$/i.test(dl.name);
+                    <FilePlus2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {newFileOpen && (
+                  <form onSubmit={handleCreateFile} className="px-2 pb-2">
+                    <input
+                      autoFocus
+                      value={newFileName}
+                      onChange={(e) => setNewFileName(e.target.value)}
+                      placeholder="main.py, app.cpp, index.html..."
+                      className="w-full rounded bg-[#3c3c3c] border border-[#007fd4] px-2 py-1 text-xs text-white focus:outline-none"
+                    />
+                  </form>
+                )}
+                <div className="flex-1 overflow-y-auto px-1 pb-3 space-y-0.5">
+                  {files.map((f) => {
+                    const active = f.path === activePath;
                     return (
-                      <button
-                        key={dl.id}
-                        type="button"
-                        onClick={() => {
-                          if (isExe) {
-                            inspectDownloadAsExe(dl);
-                          } else {
-                            // Import text/code download into workspace tab for editing
-                            const rel = sanitizeWorkspacePath(`downloads/${dl.name}`);
-                            const existing = files.find((f) => f.path === rel);
-                            if (!existing) {
-                              const nextFile: CodeWorkspaceFile = {
-                                id: `code-dl-${dl.id}`,
-                                path: rel,
-                                name: dl.name,
-                                language: detectCodeLanguage(dl.name),
-                                content: dl.content || '',
-                                updatedAt: dl.updatedAt,
-                              };
-                              updateState((prev) => ({
-                                ...prev,
-                                codeFiles: [nextFile, ...prev.codeFiles],
-                              }));
-                            }
-                            openFile(rel);
-                          }
-                        }}
-                        className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs text-slate-300 hover:bg-white/10"
+                      <div
+                        key={f.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => openFile(f.path)}
+                        onKeyDown={(e) => e.key === 'Enter' && openFile(f.path)}
+                        className={`group flex cursor-pointer items-center justify-between rounded px-2 py-1 text-xs ${
+                          active ? 'bg-[#094771] text-white' : 'text-[#cccccc] hover:bg-[#2a2d2e]'
+                        }`}
                       >
-                        {isExe ? (
-                          <Cpu className="h-3 w-3 shrink-0 text-amber-400" />
-                        ) : (
-                          <Download className="h-3 w-3 shrink-0 text-sky-400" />
-                        )}
-                        <span className="truncate flex-1">{dl.name}</span>
-                        <span className="text-[9px] text-slate-500 shrink-0">
-                          {isExe ? 'EXE' : formatBytesCompact(dl.sizeBytes)}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[#519aba]" />
+                          <span className="truncate">{f.path}</span>
                         </span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteFile(f.path, e)}
+                          className="hidden group-hover:block p-0.5 text-[#9ca3af] hover:text-rose-400 cursor-pointer"
+                          aria-label={`Delete ${f.path}`}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
                     );
                   })}
-                </div>
-              )}
 
-              {state.notes.length > 0 && (
-                <div className="pt-3">
-                  <div className="px-2 pb-1 text-[10px] font-medium uppercase tracking-wider text-slate-500">
-                    Notes Vault (read-only)
-                  </div>
-                  {state.notes.slice(0, 12).map((n) => {
-                    const key = `note:${n.id}`;
-                    return (
-                      <button
-                        key={n.id}
-                        type="button"
-                        onClick={() => openFile(key)}
-                        className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs ${
-                          activePath === key ? 'bg-white/10 text-white' : 'text-slate-400 hover:bg-white/5'
-                        }`}
-                      >
-                        <FileText className="h-3 w-3 shrink-0 text-slate-500" />
-                        <span className="truncate">{n.title}</span>
-                      </button>
-                    );
-                  })}
+                  {downloadsFiles.length > 0 && (
+                    <div className="pt-3 px-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[#519aba] pb-1 flex items-center gap-1">
+                        <Download className="w-3 h-3" />
+                        OS /Downloads
+                      </p>
+                      {downloadsFiles.slice(0, 10).map((dl) => (
+                        <button
+                          key={dl.id}
+                          type="button"
+                          onClick={() => {
+                            if (/\.(exe|msi|dll)$/i.test(dl.name)) {
+                              setInspectedExe({ file: dl, info: inspectWindowsExecutable(new Uint8Array(0), dl.name) });
+                            } else {
+                              createFileWithTemplate(`downloads/${dl.name}`, dl.content || '');
+                            }
+                          }}
+                          className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[11px] hover:bg-[#2a2d2e] cursor-pointer"
+                        >
+                          <Cpu className="w-3 h-3 text-amber-400 shrink-0" />
+                          <span className="truncate flex-1">{dl.name}</span>
+                          <span className="text-[9px] text-[#858585]">{formatBytesCompact(dl.sizeBytes)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {state.notes.length > 0 && (
+                    <div className="pt-3 px-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[#858585] pb-1">
+                        Notes Vault (Read-Only)
+                      </p>
+                      {state.notes.slice(0, 8).map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => openFile(`note:${n.id}`)}
+                          className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[11px] text-[#9ca3af] hover:bg-[#2a2d2e] cursor-pointer"
+                        >
+                          <FileText className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{n.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
+
+            {activity === 'search' && (
+              <div className="flex flex-col h-full p-2.5 gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#bbbbbb]">Search Workspace</p>
+                <input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Find across all files..."
+                  className="rounded bg-[#3c3c3c] border border-[#4a4a4a] px-2 py-1 text-xs text-white focus:border-[#007fd4] focus:outline-none"
+                />
+                <div className="flex-1 overflow-y-auto space-y-1">
+                  {searchMatches.map((m, i) => (
+                    <button
+                      key={`${m.path}-${m.line}-${i}`}
+                      type="button"
+                      onClick={() => openFile(m.path)}
+                      className="w-full rounded px-2 py-1.5 text-left hover:bg-[#2a2d2e] cursor-pointer"
+                    >
+                      <p className="text-[11px] font-semibold text-[#519aba] truncate">
+                        {m.path}:{m.line}
+                      </p>
+                      <p className="text-[10px] text-[#cccccc] truncate font-mono">{m.text}</p>
+                    </button>
+                  ))}
+                  {searchQuery && searchMatches.length === 0 && (
+                    <p className="text-[11px] text-[#858585] px-1">No matches found.</p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activity === 'runtimes' && (
+              <div className="flex flex-col h-full p-2.5 gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#bbbbbb]">
+                  Installed Runtimes ({CODE_RUNTIMES.length})
+                </p>
+                <div className="flex-1 overflow-y-auto space-y-1.5">
+                  {CODE_RUNTIMES.map((rt: CodeRuntimeSpec) => (
+                    <button
+                      key={rt.id}
+                      type="button"
+                      onClick={() => createFileWithTemplate(rt.defaultFilename, rt.starterCode)}
+                      className="w-full rounded border border-[#3c3c3c] bg-[#2d2d2e] hover:border-[#007acc] p-2 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-white truncate">{rt.label}</span>
+                        <span className="text-[9px] font-mono text-[#3794ff]">{rt.badge}</span>
+                      </div>
+                      <p className="text-[10px] text-[#9ca3af] mt-0.5">
+                        Click to open {rt.defaultFilename}
+                      </p>
+                    </button>
+                  ))}
+                  <div className="pt-2 border-t border-[#3c3c3c]">
+                    <p className="text-[10px] uppercase font-semibold text-[#858585] pb-1">Quanta Templates</p>
+                    {QUANTA_STARTER_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.filename}
+                        type="button"
+                        onClick={() => createFileWithTemplate(tpl.filename, tpl.code)}
+                        className="w-full rounded px-2 py-1 text-left text-[11px] text-[#cccccc] hover:bg-[#37373d] cursor-pointer"
+                      >
+                        {tpl.title}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activity === 'ai' && (
+              <div className="flex flex-col h-full p-2.5 gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#bbbbbb]">AI Code Copilot</p>
+                <form onSubmit={handleAskAi} className="space-y-1.5">
+                  <textarea
+                    value={aiPrompt}
+                    onChange={(e) => setAiPrompt(e.target.value)}
+                    rows={3}
+                    placeholder="Ask AI to explain, debug, or optimize active file..."
+                    className="w-full rounded bg-[#3c3c3c] border border-[#4a4a4a] p-2 text-xs text-white focus:border-[#007fd4] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={aiBusy}
+                    className="w-full rounded bg-[#0e639c] hover:bg-[#1177bb] py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                  >
+                    {aiBusy ? 'Thinking...' : 'Ask AI'}
+                  </button>
+                </form>
+                <div className="flex-1 overflow-y-auto rounded bg-[#1e1e1e] border border-[#3c3c3c] p-2 text-[11px] whitespace-pre-wrap leading-relaxed select-text">
+                  {aiAnswer || 'AI responses for the active file appear here.'}
+                </div>
+              </div>
+            )}
           </aside>
         )}
 
-        {/* Editor + Optional Live Preview */}
+        {/* Editor Column */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Tabs */}
-          <div className="flex items-center overflow-x-auto border-b border-white/10 bg-slate-950/60 no-scrollbar">
+          {/* Open Tabs */}
+          <div className="flex h-9 shrink-0 items-center overflow-x-auto border-b border-[#2b2b2b] bg-[#252526] no-scrollbar">
             {openTabs.map((p) => {
               const label = p.startsWith('note:')
                 ? state.notes.find((n) => n.id === p.slice(5))?.title || 'Note'
@@ -952,18 +1047,17 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
                 <button
                   key={p}
                   type="button"
-                  onClick={() => {
-                    flushDrafts();
-                    setActivePath(p);
-                    setCheckBanner(null);
-                  }}
-                  className={`flex shrink-0 items-center gap-2 border-r border-white/10 px-3 py-1.5 text-xs ${
-                    active ? 'bg-[#070b13] text-white font-medium' : 'text-slate-400 hover:bg-white/5'
+                  onClick={() => setActivePath(p)}
+                  className={`flex h-full shrink-0 items-center gap-2 border-r border-[#2b2b2b] px-3 text-xs cursor-pointer ${
+                    active
+                      ? 'bg-[#1e1e1e] text-white border-t border-t-[#007acc]'
+                      : 'bg-[#2d2d2d] text-[#969696] hover:bg-[#323233]'
                   }`}
                 >
-                  <span className="max-w-[140px] truncate">
+                  <FileCode2 className="w-3.5 h-3.5 text-[#519aba]" />
+                  <span>
                     {label}
-                    {dirty ? ' •' : ''}
+                    {dirty ? ' ●' : ''}
                   </span>
                   <span
                     role="button"
@@ -971,228 +1065,327 @@ export const ScholarCodeApp: React.FC<ScholarCodeAppProps> = ({
                     onClick={(e) => closeTab(p, e)}
                     className="rounded p-0.5 hover:bg-white/10"
                   >
-                    <X className="h-3 w-3" />
+                    <X className="w-3 h-3" />
                   </span>
                 </button>
               );
             })}
           </div>
 
-          {checkBanner && (
-            <div
-              className={`border-b px-3 py-1 text-xs ${
-                checkBanner.ok
-                  ? 'border-emerald-400/20 bg-emerald-500/10 text-emerald-200'
-                  : 'border-rose-400/25 bg-rose-500/10 text-rose-200'
-              }`}
-            >
-              {checkBanner.text}
+          {/* Breadcrumb Bar */}
+          {activePath && (
+            <div className="flex h-6 shrink-0 items-center justify-between border-b border-[#2b2b2b] bg-[#1e1e1e] px-3 text-[11px] text-[#9ca3af]">
+              <span className="truncate font-mono">workspace › {activePath}</span>
+              <span className="shrink-0">{activeRuntime?.label || monacoLanguage}</span>
             </div>
           )}
 
+          {/* Monaco Editor */}
           <div className="flex min-h-0 flex-1 overflow-hidden">
-            {/* Code pane */}
-            <div ref={editorScrollRef} className="relative min-w-0 flex-1 overflow-auto bg-[#070b13]">
+            <div className="min-w-0 flex-1 h-full">
               {!activePath ? (
-                <div className="p-8 text-sm text-slate-500">
-                  Select a file from the Explorer or create a new <code className="font-mono">.ss</code> script.
+                <div className="flex h-full flex-col items-center justify-center gap-3 text-center p-6 text-xs text-[#858585]">
+                  <p>Open a file or pick a language to start coding.</p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {CODE_RUNTIMES.slice(0, 6).map((rt) => (
+                      <button
+                        key={rt.id}
+                        type="button"
+                        onClick={() => createFileWithTemplate(rt.defaultFilename, rt.starterCode)}
+                        className="rounded bg-[#2d2d2e] hover:bg-[#3c3c3c] border border-[#3c3c3c] px-3 py-1.5 text-white cursor-pointer"
+                      >
+                        {rt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : (
-                <div className="relative min-h-full min-w-max">
-                  <HighlightLayer code={activeCode} language={activeLang} />
-                  <textarea
-                    value={activeCode}
-                    readOnly={isReadOnlyTab}
-                    onChange={(e) => handleCodeChange(e.target.value)}
-                    spellCheck={false}
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    aria-label={`Code editor for ${activePath}`}
-                    className="absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent p-4 pl-14 font-mono text-[13px] leading-6 text-transparent caret-sky-400 selection:bg-sky-500/30 focus:outline-none whitespace-pre"
-                  />
-                </div>
+                <Editor
+                  height="100%"
+                  path={activePath}
+                  language={monacoLanguage}
+                  theme={editorTheme}
+                  value={activeCode}
+                  onChange={handleCodeChange}
+                  onMount={(editor, monaco) => {
+                    editor.onDidChangeCursorPosition((ev) => {
+                      setCursorPos({ line: ev.position.lineNumber, col: ev.position.column });
+                    });
+                    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+                      void runActiveFile();
+                    });
+                    editor.addCommand(monaco.KeyCode.F5, () => {
+                      void runActiveFile();
+                    });
+                  }}
+                  options={{
+                    readOnly: isReadOnlyTab,
+                    fontSize,
+                    minimap: { enabled: minimapOn },
+                    automaticLayout: true,
+                    scrollBeyondLastLine: false,
+                    bracketPairColorization: { enabled: true },
+                    tabSize: 2,
+                    wordWrap: 'off',
+                  }}
+                />
               )}
             </div>
 
-            {/* EXE PE32/PE32+ Inspector Drawer */}
             {inspectedExe && (
-              <div className="flex w-[340px] shrink-0 flex-col border-l border-white/10 bg-slate-950/85 p-3.5 text-xs overflow-y-auto space-y-3">
-                <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                  <span className="font-semibold text-amber-300 flex items-center gap-1.5 truncate">
-                    <Cpu className="h-4 w-4 shrink-0" />
-                    EXE Inspector
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setInspectedExe(null)}
-                    className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
-                    aria-label="Close EXE inspector"
-                  >
-                    <X className="h-3.5 w-3.5" />
+              <div className="w-72 shrink-0 border-l border-[#2b2b2b] bg-[#252526] p-3 text-xs overflow-y-auto space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-amber-300">EXE PE Inspector</span>
+                  <button type="button" onClick={() => setInspectedExe(null)} className="cursor-pointer">
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div className="space-y-1">
-                  <p className="font-mono font-bold text-white break-all">{inspectedExe.file.name}</p>
-                  <p className="text-[11px] text-slate-400">
-                    {formatBytesCompact(inspectedExe.file.sizeBytes)} · Stored inside OS /Downloads
-                  </p>
-                </div>
-                <div className="rounded-lg border border-white/10 bg-slate-900/80 p-2.5 space-y-1 font-mono text-[11px]">
-                  <p><span className="text-slate-400">Valid PE:</span> {inspectedExe.info.isValidPe ? 'Yes' : 'No'}</p>
-                  <p><span className="text-slate-400">Format:</span> {inspectedExe.info.format}</p>
-                  <p><span className="text-slate-400">Arch:</span> {inspectedExe.info.architecture}</p>
-                  <p><span className="text-slate-400">Subsystem:</span> {inspectedExe.info.subsystem}</p>
-                  {inspectedExe.info.sections.length > 0 && (
-                    <p><span className="text-slate-400">Sections:</span> {inspectedExe.info.sections.join(', ')}</p>
-                  )}
-                </div>
-                <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-2.5 space-y-1">
-                  <p className="font-semibold text-sky-300 text-[11px]">Linux / Wine Launch Command</p>
-                  <code className="block font-mono text-[11px] text-white break-all">
-                    {inspectedExe.info.wineCommand}
-                  </code>
-                </div>
-                <p className="text-[11px] leading-relaxed text-slate-400">
-                  {inspectedExe.info.notes}
-                </p>
-              </div>
-            )}
-
-            {/* VS Code Web Launcher Drawer */}
-            {vscodeOpen && (
-              <div className="flex w-[340px] shrink-0 flex-col border-l border-white/10 bg-slate-950/85 p-3.5 text-xs overflow-y-auto space-y-3">
-                <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                  <span className="font-semibold text-sky-300">VS Code Integration</span>
-                  <button
-                    type="button"
-                    onClick={() => setVscodeOpen(false)}
-                    className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
-                    aria-label="Close VS Code panel"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <p className="text-[11px] leading-relaxed text-slate-300">
-                  Scholar Code runs locally with tabs, syntax highlighting (TypeScript, Python, Rust, Shell, Quanta, ScholarScript), and the integrated Linux-style terminal — zero internet needed.
-                </p>
-                <div className="space-y-2">
-                  <a
-                    href="https://vscode.dev/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-600 py-2 font-medium text-white hover:bg-sky-700"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Launch VS Code for Web (vscode.dev)
-                  </a>
-                  <a
-                    href="https://github.dev/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 py-2 font-medium text-slate-200 hover:bg-white/10"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Open GitHub.dev
-                  </a>
-                </div>
-                <div className="rounded-lg border border-white/10 bg-slate-900/70 p-2.5 text-[11px] text-slate-400 space-y-1">
-                  <p className="font-semibold text-slate-200">Note on embedded VS Code</p>
-                  <p>
-                    Microsoft blocks embedding <code className="font-mono">vscode.dev</code> inside third-party iframes. Use the button above to open the full editor, or keep coding offline right here in Scholar Code.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Split Live ScholarScript Runner */}
-            {previewPath && (
-              <div className="flex w-[340px] shrink-0 flex-col border-l border-white/10 bg-slate-950/60">
-                <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5 text-[11px] text-slate-300">
-                  <span className="truncate font-medium">Live Preview · {basenameOf(previewPath)}</span>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewPath(null)}
-                    className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
-                    aria-label="Close preview"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <div className="min-h-0 flex-1 overflow-hidden">
-                  {previewPath.toLowerCase().endsWith('.qnt') ? (
-                    <QuantaRunnerPanel
-                      key={`${previewPath}-${previewRevision}`}
-                      source={previewSource}
-                      title={basenameOf(previewPath)}
-                    />
-                  ) : (
-                    <ScholarScriptRunner
-                      key={`${previewPath}-${previewRevision}`}
-                      source={previewSource}
-                      title={basenameOf(previewPath)}
-                      compact
-                      onSaveNote={onSaveSsNote}
-                      notesPreview={state.notes.map((n) => ({ title: n.title, subject: n.subject, topic: n.topic }))}
-                    />
-                  )}
-                </div>
+                <p className="font-mono text-white break-all">{inspectedExe.file.name}</p>
+                <p className="text-[11px] text-[#9ca3af]">{inspectedExe.info.wineCommand}</p>
               </div>
             )}
           </div>
 
-          {/* Bottom Terminal */}
-          {terminalOpen && (
-            <div className="flex h-44 shrink-0 flex-col border-t border-white/10 bg-slate-950/90">
-              <div className="flex items-center justify-between border-b border-white/10 px-3 py-1 text-[11px] text-slate-400">
-                <span className="font-mono">
-                  terminal · {cwd ? `/workspace/${cwd}` : '/workspace'}
-                  {state.offlineOnlyMode ? ' · offline-only' : ''}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setTermLines([])}
-                  className="text-[10px] hover:text-white"
-                >
-                  Clear
-                </button>
-              </div>
-              <div className="flex-1 overflow-y-auto px-3 py-2 font-mono text-[11px] leading-relaxed">
-                {termLines.map((l) => (
-                  <div
-                    key={l.id}
-                    className={
-                      l.tone === 'error'
-                        ? 'text-rose-300'
-                        : l.tone === 'success'
-                        ? 'text-emerald-300'
-                        : l.tone === 'accent'
-                        ? 'text-sky-300'
-                        : l.tone === 'muted'
-                        ? 'text-slate-500'
-                        : 'text-slate-200'
-                    }
+          {/* Bottom Panel */}
+          {panelOpen && (
+            <div className="flex h-52 shrink-0 flex-col border-t border-[#2b2b2b] bg-[#1e1e1e]">
+              <div className="flex items-center justify-between border-b border-[#2b2b2b] px-3 h-8 shrink-0">
+                <div className="flex items-center gap-4 text-[11px] uppercase tracking-wider font-medium">
+                  {(
+                    [
+                      ['output', 'Output'],
+                      ['terminal', 'Terminal'],
+                      ['problems', `Problems${problems.length ? ` (${problems.length})` : ''}`],
+                      ['stdin', 'Input (stdin)'],
+                      ['preview', 'Preview'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setBottomTab(id)}
+                      className={`h-8 border-b-2 transition cursor-pointer ${
+                        bottomTab === id
+                          ? 'border-[#007acc] text-white'
+                          : 'border-transparent text-[#858585] hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2 text-[10px] text-[#858585]">
+                  {lastExecMs !== null && <span>{lastExecMs} ms</span>}
+                  <button
+                    type="button"
+                    onClick={() => setOutputLines([])}
+                    title="Clear output"
+                    className="hover:text-white cursor-pointer"
                   >
-                    {l.text || ' '}
-                  </div>
-                ))}
-                <div ref={termEndRef} />
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                  <button type="button" onClick={() => setPanelOpen(false)} className="hover:text-white cursor-pointer">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-              <form onSubmit={handleRunTerminal} className="flex items-center gap-2 border-t border-white/10 px-3 py-1.5">
-                <span className="font-mono text-xs text-sky-400">$</span>
-                <input
-                  value={termInput}
-                  onChange={(e) => setTermInput(e.target.value)}
-                  onKeyDown={handleTermKeyDown}
-                  disabled={termBusy}
-                  placeholder="Type a command (help, ls, ss run hello_app.ss, ai <prompt>)..."
-                  aria-label="Scholar Code terminal input"
-                  className="flex-1 bg-transparent font-mono text-xs text-white placeholder:text-slate-500 focus:outline-none"
-                />
-              </form>
+
+              <div className="flex-1 min-h-0 overflow-hidden">
+                {bottomTab === 'output' && (
+                  <div className="h-full overflow-y-auto p-3 font-mono text-xs whitespace-pre-wrap select-text space-y-1">
+                    {outputLines.map((l, idx) => (
+                      <div
+                        key={idx}
+                        className={
+                          l.tone === 'stderr' || l.tone === 'error'
+                            ? 'text-rose-400'
+                            : l.tone === 'success'
+                            ? 'text-emerald-400'
+                            : l.tone === 'info'
+                            ? 'text-[#3794ff]'
+                            : 'text-[#e5e7eb]'
+                        }
+                      >
+                        {l.text}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {bottomTab === 'terminal' && (
+                  <div className="flex h-full flex-col">
+                    <div className="flex-1 overflow-y-auto p-2.5 font-mono text-[11px] space-y-0.5 select-text">
+                      {termLines.map((l) => (
+                        <div
+                          key={l.id}
+                          className={
+                            l.tone === 'error'
+                              ? 'text-rose-400'
+                              : l.tone === 'success'
+                              ? 'text-emerald-400'
+                              : l.tone === 'accent'
+                              ? 'text-[#3794ff]'
+                              : l.tone === 'muted'
+                              ? 'text-[#6e7681]'
+                              : 'text-[#e5e7eb]'
+                          }
+                        >
+                          {l.text}
+                        </div>
+                      ))}
+                      <div ref={termEndRef} />
+                    </div>
+                    <form onSubmit={handleRunTerminal} className="flex items-center gap-2 border-t border-[#2b2b2b] px-3 py-1">
+                      <span className="font-mono text-xs text-[#3794ff]">$</span>
+                      <input
+                        value={termInput}
+                        onChange={(e) => setTermInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowUp' && termHistory.length) {
+                            e.preventDefault();
+                            const idx = Math.min(termHistory.length - 1, historyIdx + 1);
+                            setHistoryIdx(idx);
+                            setTermInput(termHistory[idx]);
+                          } else if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            if (historyIdx <= 0) { setHistoryIdx(-1); setTermInput(''); }
+                            else { setHistoryIdx(historyIdx - 1); setTermInput(termHistory[historyIdx - 1]); }
+                          } else if (e.key === 'Tab') {
+                            e.preventDefault();
+                            const match = TERMINAL_COMMANDS.find((c) => c.startsWith(termInput.trim().toLowerCase()));
+                            if (match) setTermInput(`${match} `);
+                          }
+                        }}
+                        disabled={termBusy}
+                        placeholder="run main.py | ls | ss run hello_app.ss | help"
+                        className="flex-1 bg-transparent font-mono text-xs text-white focus:outline-none"
+                      />
+                    </form>
+                  </div>
+                )}
+
+                {bottomTab === 'problems' && (
+                  <div className="h-full overflow-y-auto p-3 text-xs space-y-1.5">
+                    {problems.length === 0 ? (
+                      <p className="text-[#858585]">No problems detected in workspace.</p>
+                    ) : (
+                      problems.map((p, idx) => (
+                        <div key={idx} className="rounded bg-rose-500/10 border border-rose-500/25 px-3 py-1.5 text-rose-300 font-mono">
+                          {p.file}:{p.line} — {p.message}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {bottomTab === 'stdin' && (
+                  <textarea
+                    value={stdinText}
+                    onChange={(e) => setStdinText(e.target.value)}
+                    placeholder="Enter standard input (stdin) passed to your program when you click Run..."
+                    className="h-full w-full resize-none bg-[#1e1e1e] p-3 font-mono text-xs text-white focus:outline-none"
+                  />
+                )}
+
+                {bottomTab === 'preview' && (
+                  <div className="h-full w-full overflow-hidden">
+                    {activeFile?.path.endsWith('.qnt') ? (
+                      <QuantaRunnerPanel key={`qnt-${previewRevision}`} source={activeCode} title={basenameOf(activeFile.path)} />
+                    ) : activeFile?.path.endsWith('.ss') ? (
+                      <ScholarScriptRunner
+                        key={`ss-${previewRevision}`}
+                        source={activeCode}
+                        title={basenameOf(activeFile.path)}
+                        compact
+                        onSaveNote={onSaveSsNote}
+                        notesPreview={state.notes.map((n) => ({ title: n.title, subject: n.subject, topic: n.topic }))}
+                      />
+                    ) : (
+                      <iframe
+                        ref={iframeRef}
+                        key={`iframe-${previewRevision}`}
+                        title="Scholar Code Sandbox Preview"
+                        sandbox="allow-scripts"
+                        srcDoc={previewHtml}
+                        className="h-full w-full border-0 bg-white"
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
       </div>
+
+      {/* Hidden sandbox iframe for offline JS/TS runs when Output tab is active */}
+      {bottomTab !== 'preview' && previewHtml && (
+        <iframe
+          key={`hidden-${previewRevision}`}
+          title="JS Sandbox"
+          sandbox="allow-scripts"
+          srcDoc={previewHtml}
+          className="hidden"
+        />
+      )}
+
+      {/* VS Code Blue Status Bar */}
+      <footer className="flex h-6 shrink-0 items-center justify-between bg-[#007acc] px-3 text-[11px] text-white">
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1">
+            <GitBranch className="w-3 h-3" />
+            main
+          </span>
+          <span>⊗ {problems.length}</span>
+          {lastExitCode !== null && (
+            <span className={lastExitCode === 0 ? 'text-emerald-200' : 'text-amber-200'}>
+              exit {lastExitCode}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          <span>Ln {cursorPos.line}, Col {cursorPos.col}</span>
+          <span className="hidden sm:inline">UTF-8</span>
+          <span className="font-semibold">{activeRuntime?.label || monacoLanguage}</span>
+        </div>
+      </footer>
+
+      {/* Command Palette Overlay */}
+      {commandOpen && (
+        <div
+          onClick={() => setCommandOpen(false)}
+          className="fixed inset-0 z-[150] flex items-start justify-center bg-black/45 pt-16 px-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-xl border border-[#454545] bg-[#252526] shadow-2xl overflow-hidden"
+          >
+            <input
+              autoFocus
+              value={commandQuery}
+              onChange={(e) => setCommandQuery(e.target.value)}
+              placeholder="Type a command or language..."
+              className="w-full border-b border-[#3c3c3c] bg-[#3c3c3c] px-4 py-2.5 text-xs text-white focus:outline-none"
+            />
+            <div className="max-h-72 overflow-y-auto p-1">
+              {commands.map((cmd) => (
+                <button
+                  key={cmd.label}
+                  type="button"
+                  onClick={() => {
+                    setCommandOpen(false);
+                    setCommandQuery('');
+                    cmd.action();
+                  }}
+                  className="w-full rounded px-3 py-2 text-left text-xs text-[#e5e7eb] hover:bg-[#094771] cursor-pointer"
+                >
+                  {cmd.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

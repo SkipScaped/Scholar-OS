@@ -48,14 +48,14 @@ export const HERO_CYCLE: readonly HeroCycleItem[] = [
 ];
 
 export const TICKER_ITEMS: readonly string[] = [
-  'SCHOLAR OS · BUILT FOR EVERY BOARD & UNIVERSITY',
-  'PATREON OR WHATSAPP · $5 / MONTH · 1-DEVICE LICENSE',
+  'SCHOLAR OS · 100% FREE WEB OS & MOBILE PWA',
+  'BUILT BY STUDENTS, FOR STUDENTS & TEACHERS',
   '100% OFFLINE AFTER LOAD · INDEXEDDB + CACHE STORAGE',
+  'ALL 9 BOARDS · O LEVEL · MATRIC · FSC · ICOM · A LEVEL · IAL · IGCSE · EDEXCEL · UNI',
+  'TEACHER LMS · MONITORED CLASS CHAT · BOOKS & STATIONERY MARKET',
   'LOCAL AI · QWEN2.5 0.5B · FLORENCE-2 OCR · VISION',
-  'CLOUD AI · GEMINI HYDROGEN · CLAUDE · CHATGPT',
-  'SCHOLAR CODE · BUILT-IN TERMINAL · SCHOLARSCRIPT (.SS)',
-  'UNIVERSAL FINDER · PDF · DOCX · PPTX · XLSX · ZIP · MEDIA',
-  '2D MOTION LAB & 3D STEM SIMULATIONS',
+  'CLOUD AI · GEMINI · CLAUDE · GROQ · OPENROUTER',
+  'SCHOLAR CODE · BUILT-IN TERMINAL · SCHOLARSCRIPT (.SS) · QUANTA (.QNT)',
   'MADE BY MUHAMMAD AALIYAN ADNAN',
 ];
 
@@ -393,13 +393,86 @@ export const FINDER_FORMATS: readonly FinderFormatItem[] = [
 ];
 
 export const PATREON_INCLUDED: readonly string[] = [
-  'Single $5/month pass via Patreon or WhatsApp (0370 537 5016) — 1-device license lock, no tiered lockouts',
-  'All boards & curricula worldwide: 103 indexed boards, 10,000+ universities, 35 degree programs, plus custom entry',
+  '100% free for every student and teacher — no paywall, no license key required, zero forced lockouts',
+  'Installable Web OS & Scholar Pocket mobile PWA (Android, iOS Safari, Windows, macOS, Linux, ChromeOS)',
+  'Built-in Teacher LMS with attendance, assignments, rubrics, moderated class chat & campus book/stationery market',
+  'All boards & curricula worldwide: O Level, Matric, FSc, ICom, AS/A Level, IAL, IGCSE, Edexcel, Pakistani & global universities',
+  'AI Datasets & Fine-Tune Studio with downloadable ChatML/Alpaca/ShareGPT datasets & Kaggle QLoRA notebook',
   'On-device local AI (Qwen2.5 0.5B, Florence-2 OCR & Vision) with persistent version-independent cache',
-  'Scholar Code 60fps editor, built-in terminal, ScholarScript (.ss) runtime, and Scholar App Store',
-  '2D Motion Lab, keyframed animation timeline, PhET 3D STEM Lab, Desmos graphing, and STEM Arcade',
-  'Universal offline Finder viewer for PDF, Word, PowerPoint, Excel, CSV, code, audio, video, and ZIP',
-  'Notes Vault, flashcards, mistake log, Pomodoro Study-Maxer, and optional Google Workspace / cloud sync',
+  'Scholar Code IDE, 2D/3D STEM Labs, Universal Offline Finder, Notes Vault, Workbook & Pomodoro Study-Maxer',
+];
+
+export interface StudentImpactPillar {
+  num: string;
+  metric: string;
+  title: string;
+  detail: string;
+  accent: string;
+}
+
+export const STUDENT_IMPACT_PILLARS: readonly StudentImpactPillar[] = [
+  {
+    num: '01',
+    metric: 'ZERO ADS',
+    title: 'Less Distraction, More Grades',
+    detail: 'No social feeds, autoplay loops, or spam past-paper popups. One calm desk built purely for active recall, mark-scheme drills, and deep focus.',
+    accent: 'var(--blue)',
+  },
+  {
+    num: '02',
+    metric: '9+103 BOARDS',
+    title: 'Every Student, Every Syllabus',
+    detail: 'O Level, Matric, FSc, ICom, AS/A Level, IAL, IGCSE, Edexcel, Pakistani universities, plus 103 global boards and 10,000+ universities indexed.',
+    accent: 'var(--green)',
+  },
+  {
+    num: '03',
+    metric: '100% FREE',
+    title: 'Equity Across Every Household',
+    detail: 'No $20/month AI paywalls locking students out. Offline-first AI, Scholar Pocket mobile PWA, Teacher LMS, and VS Code Web run free everywhere.',
+    accent: 'var(--rust)',
+  },
+  {
+    num: '04',
+    metric: 'SAFE CAMPUS',
+    title: 'Teacher-Guided Learning',
+    detail: 'Teachers moderate class chat with auto-filters, exam lockouts, timetables, rubrics, and student book/stationery swaps in one trusted hub.',
+    accent: 'var(--lavender)',
+  },
+];
+
+export interface FocusComparisonRow {
+  area: string;
+  scattered: string;
+  scholarOs: string;
+}
+
+export const DISTRACTION_VS_FOCUS_ROWS: readonly FocusComparisonRow[] = [
+  {
+    area: 'Past Papers & Notes',
+    scattered: 'Buried across WhatsApp groups & ad-heavy PDF mirrors',
+    scholarOs: 'Instant offline Finder vault organized by board, year & subject',
+  },
+  {
+    area: 'Exam Tutoring',
+    scattered: '$20/mo generic chatbots that ignore board mark schemes',
+    scholarOs: 'Free board-tuned AI + QLoRA fine-tuning datasets & offline WebGPU',
+  },
+  {
+    area: 'Power / Wi-Fi Drops',
+    scattered: 'Cloud tabs freeze right before morning exams',
+    scholarOs: 'IndexedDB + cached local AI keeps every tool live offline',
+  },
+  {
+    area: 'Coding & Practicals',
+    scattered: 'Heavy desktop installs slow down older student laptops',
+    scholarOs: 'In-browser 3D STEM labs + Scholar Code & one-click vscode.dev',
+  },
+  {
+    area: 'Classroom & Books',
+    scattered: 'Unmoderated chats & overpriced printed past-paper bundles',
+    scholarOs: 'Teacher-moderated chat + zero-fee campus books & stationery swap',
+  },
 ];
 
 export interface FaqItem {
@@ -413,16 +486,20 @@ export const FAQS: readonly FaqItem[] = [
     a: 'No. Scholar OS is built for all boards, curricula, universities, and independent learners worldwide. During sign-up you can pick from 103 indexed boards (including Cambridge, Edexcel, IB, AP, FBISE, all major BISE boards, CBSE, ICSE, WAEC, ATAR, OSSD, Abitur, and more), 10,000+ universities, 35 degree programs, or enter any custom board.',
   },
   {
-    q: 'How do I unlock and use Scholar OS?',
-    a: 'Scholar OS is $5/month. Subscribe on Patreon (or sign in via Patreon OAuth if enabled), or buy a 1-device license key directly via WhatsApp at 0370 537 5016 (+92 370 537 5016). Enter your key in the Unlock section below — each license is verified server-side and locked to the first device you activate; a second device is rejected automatically.',
+    q: 'Is Scholar OS really free for students and teachers?',
+    a: 'Yes — Scholar OS is 100% free. It is a web-based OS and installable mobile PWA built by students, for students and teachers worldwide. Open the app on desktop or install Scholar Pocket on your phone with zero paywall and no license key required.',
   },
   {
-    q: 'Can I buy a license key directly without Patreon?',
-    a: 'Yes. Message us on WhatsApp at 0370 537 5016 (+92 370 537 5016) using the "Buy via WhatsApp" button to purchase your personal 1-device license key directly.',
+    q: 'How can teachers use Scholar OS in classrooms?',
+    a: 'Teachers get the built-in Teacher LMS Studio right inside Scholar OS: create classes for any exam board, track attendance and rubric grades, manage assignments, moderate student class chat with safety filters, approve student book/stationery listings, and publish timetables, polls, and resources.',
   },
   {
-    q: 'How can I invest in or partner with Scholar OS?',
-    a: 'If you are interested in investing in Scholar OS or discussing partnerships, contact founder Muhammad Aaliyan Adnan directly on WhatsApp at 0370 537 5016 (+92 370 537 5016).',
+    q: 'Does it work on mobile phones as a real app?',
+    a: 'Yes. On screens under 768px, Scholar OS automatically launches Scholar Pocket — a dedicated 5-tab mobile PWA (Today, Papers, AI Tutor, Campus, More) designed for touch screens. You can install it to your home screen on Android or iOS Safari and switch back to the full Desktop OS anytime.',
+  },
+  {
+    q: 'How can I support, partner with, or invest in Scholar OS?',
+    a: 'If you want to support server hosting, pilot Scholar OS at your school, or discuss partnerships, contact founder Muhammad Aaliyan Adnan directly on WhatsApp at 0370 537 5016 (+92 370 537 5016) or via the optional Patreon page.',
   },
   {
     q: 'Will my downloaded AI models re-download when the app updates?',
@@ -438,6 +515,6 @@ export const FAQS: readonly FaqItem[] = [
   },
   {
     q: 'Who built Scholar OS?',
-    a: 'Scholar OS is made by Muhammad Aaliyan Adnan. Your notes and files stay on your device by default, with optional Google Drive backup you control inside Settings.',
+    a: 'Scholar OS is built by Muhammad Aaliyan Adnan — by students, for students and teachers. Your notes and files stay on your device by default, with optional Google Drive backup you control inside Settings.',
   },
 ];

@@ -17,7 +17,7 @@ import {
   type WorkbookQuestion,
 } from '../data/scholarSeed';
 import type { CursorStyleMode } from '../components/CustomCursor';
-import type { LocalComputeDevice } from './localModelHelpers';
+import { migrateVisionModelId, type LocalComputeDevice } from './localModelHelpers';
 import type { Flashcard, MistakeEntry, SubjectCode, TestScore } from './scholarLogic';
 import { isSafeHttpUrl } from './securityHelpers';
 import {
@@ -162,6 +162,17 @@ export const INITIAL_VFS_FOLDERS: VfsFolder[] = [
 
 export type WallpaperTheme = 'liquid-blue' | 'obsidian-mesh' | 'aurora-prism' | 'minimal-slate';
 export type AnimationPreset = 'smooth' | 'snappy' | 'reduced';
+export type ExperienceMode = 'auto' | 'os' | 'desktop' | 'mobile';
+
+export function resolveExperienceMode(
+  mode: ExperienceMode | undefined,
+  viewportWidth: number,
+): 'os' | 'desktop' | 'mobile' {
+  if (mode === 'os' || mode === 'desktop' || mode === 'mobile') {
+    return mode;
+  }
+  return viewportWidth < 768 ? 'mobile' : 'os';
+}
 export type AiEngineMode =
   | 'auto'
   | 'cloud-gemini'
@@ -196,6 +207,7 @@ export interface ScholarState {
   cursorStyle: CursorStyleMode;
   wallpaper: WallpaperTheme;
   animationSpeed: AnimationPreset;
+  experienceMode: ExperienceMode;
   dockMagnify: boolean;
   dockAutoHide: boolean;
   aiEngine: AiEngineMode;
@@ -271,6 +283,7 @@ export function createDefaultScholarState(): ScholarState {
     cursorStyle: 'system',
     wallpaper: 'liquid-blue',
     animationSpeed: 'smooth',
+    experienceMode: 'auto',
     dockMagnify: true,
     dockAutoHide: false,
     aiEngine: 'auto',
@@ -519,6 +532,13 @@ export function normalizeScholarState(
       parsed.animationSpeed === 'reduced'
         ? parsed.animationSpeed
         : 'smooth',
+    experienceMode:
+      parsed.experienceMode === 'auto' ||
+      parsed.experienceMode === 'os' ||
+      parsed.experienceMode === 'desktop' ||
+      parsed.experienceMode === 'mobile'
+        ? parsed.experienceMode
+        : 'auto',
     dockMagnify: typeof parsed.dockMagnify === 'boolean' ? parsed.dockMagnify : true,
     dockAutoHide: typeof parsed.dockAutoHide === 'boolean' ? parsed.dockAutoHide : false,
     aiEngine:
@@ -562,9 +582,7 @@ export function normalizeScholarState(
         : defaults.localHfModelId,
     localVisionModelId:
       typeof parsed.localVisionModelId === 'string' && parsed.localVisionModelId.trim()
-        ? /^onnx-community\/smolvlm/i.test(parsed.localVisionModelId.trim())
-          ? 'onnx-community/Florence-2-base-ft'
-          : parsed.localVisionModelId.trim()
+        ? migrateVisionModelId(parsed.localVisionModelId)
         : defaults.localVisionModelId,
     localHfDevice:
       parsed.localHfDevice === 'auto' || parsed.localHfDevice === 'wasm' || parsed.localHfDevice === 'webgpu'

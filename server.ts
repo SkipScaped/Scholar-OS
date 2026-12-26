@@ -2,9 +2,15 @@ import 'dotenv/config';
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import dns from 'dns/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
+
+const execFileAsync = promisify(execFile);
 import {
   GoogleGenAI,
   ThinkingLevel,
@@ -54,6 +60,22 @@ function getAiClients() {
   });
   return { ai, decisionsAi };
 }
+
+// Audio transcription and TTS require v1beta (SDK 3.0+ defaults to v1).
+const audioAi = process.env.GEMINI_API_KEY
+  ? new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    })
+  : null;
+
+const promoVoiceoverCache = new Map<string, { audioBase64: string; mimeType: string }>();
+const PROMO_ALLOWED_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr', 'Aoede']);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -2336,6 +2358,194 @@ app.post('/api/browser/download', async (req, res) => {
   }
 });
 
+const EDGE_VOICE_MAP: Record<string, string> = {
+  Kore: 'en-US-JennyNeural',
+  Puck: 'en-US-GuyNeural',
+  Charon: 'en-US-ChristopherNeural',
+  Fenrir: 'en-GB-RyanNeural',
+  Zephyr: 'en-GB-SoniaNeural',
+  Aoede: 'en-US-AriaNeural',
+};
+
+async function synthesizeEdgeTtsMp3(text: string, voiceId: string): Promise<string> {
+  const edgeVoice = EDGE_VOICE_MAP[voiceId] || 'en-US-AriaNeural';
+  const tts = new MsEdgeTTS();
+  try {
+    await tts.setMetadata(edgeVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const { audioStream } = tts.toStream(text);
+    const chunks: Buffer[] = [];
+    for await (const chunk of audioStream) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const buf = Buffer.concat(chunks);
+    if (buf.length < 256) {
+      throw new Error('Edge TTS produced empty audio.');
+    }
+    return buf.toString('base64');
+  } finally {
+    try {
+      tts.close();
+    } catch {
+      // ignore close errors
+    }
+  }
+}
+
+// 13b. Promo Reel & Pitch Deck AI Voiceover TTS (Gemini TTS with free msedge-tts neural fallback)
+app.post('/api/promo/voiceover', async (req, res) => {
+  try {
+    const body = (req.body ?? {}) as { text?: string; voice?: string; sceneId?: string };
+    const cleanText = String(body.text || '').trim().slice(0, 600);
+    if (!cleanText) {
+      res.status(400).json({ error: 'Voiceover text is required.' });
+      return;
+    }
+    const voice = PROMO_ALLOWED_VOICES.has(String(body.voice || ''))
+      ? String(body.voice)
+      : 'Kore';
+
+    const cacheKey = `${voice}::${cleanText}`;
+    const cached = promoVoiceoverCache.get(cacheKey);
+    if (cached) {
+      res.json({ ...cached, voice, cached: true });
+      return;
+    }
+
+    const client =
+      audioAi ||
+      (process.env.GEMINI_API_KEY
+        ? new GoogleGenAI({
+            apiKey: process.env.GEMINI_API_KEY,
+            apiVersion: 'v1beta',
+            httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+          })
+        : null);
+
+    let payload: { audioBase64: string; mimeType: string; provider?: string } | null = null;
+
+    if (client) {
+      try {
+        const interaction = await client.interactions.create({
+          model: 'gemini-3.8-flash-lite-tts',
+          input: [
+            {
+              type: 'text',
+              text: cleanText,
+              annotations: [
+                {
+                  type: 'speech_metadata',
+                  style: 'Warm, confident, modern tech commercial narrator',
+                },
+              ],
+            },
+          ],
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [
+              {
+                language: 'en-US',
+                voice,
+              },
+            ],
+          },
+          store: false,
+        } as Parameters<typeof client.interactions.create>[0]);
+
+        const outputAudio = (interaction as unknown as { output_audio?: { data?: string; mime_type?: string } }).output_audio;
+        if (outputAudio?.data) {
+          payload = {
+            audioBase64: outputAudio.data,
+            mimeType: outputAudio.mime_type || 'audio/wav',
+            provider: 'gemini-tts',
+          };
+        }
+      } catch {
+        // Fall through to free msedge-tts neural fallback
+      }
+    }
+
+    if (!payload) {
+      const mp3Base64 = await synthesizeEdgeTtsMp3(cleanText, voice);
+      payload = {
+        audioBase64: mp3Base64,
+        mimeType: 'audio/mpeg',
+        provider: 'msedge-tts',
+      };
+    }
+
+    if (promoVoiceoverCache.size >= 60) {
+      const oldestKey = promoVoiceoverCache.keys().next().value;
+      if (oldestKey) promoVoiceoverCache.delete(oldestKey);
+    }
+    promoVoiceoverCache.set(cacheKey, payload);
+
+    res.json({ ...payload, voice, cached: false });
+  } catch (error) {
+    handleApiError(res, error, 'Failed to generate promo voiceover');
+  }
+});
+
+// 13c. Promo Video MP4 Transcode Fallback (converts browser MediaRecorder WebM -> universal H.264/AAC MP4 via ffmpeg)
+app.post(
+  '/api/promo/transcode-mp4',
+  express.raw({ type: ['video/webm', 'application/octet-stream'], limit: '80mb' }),
+  async (req, res) => {
+    const raw = req.body as Buffer | undefined;
+    if (!Buffer.isBuffer(raw) || raw.length < 16) {
+      res.status(400).json({ error: 'Valid WebM video payload is required.' });
+      return;
+    }
+    // Verify EBML WebM magic bytes (0x1A 0x45 0xDF 0xA3)
+    if (raw[0] !== 0x1a || raw[1] !== 0x45 || raw[2] !== 0xdf || raw[3] !== 0xa3) {
+      res.status(400).json({ error: 'Invalid WebM container header.' });
+      return;
+    }
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scholar-mp4-'));
+    const inputPath = path.join(tmpDir, 'input.webm');
+    const outputPath = path.join(tmpDir, 'output.mp4');
+    try {
+      fs.writeFileSync(inputPath, raw);
+      await execFileAsync(
+        'ffmpeg',
+        [
+          '-y',
+          '-i',
+          inputPath,
+          '-c:v',
+          'libx264',
+          '-preset',
+          'veryfast',
+          '-crf',
+          '23',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '128k',
+          '-movflags',
+          '+faststart',
+          outputPath,
+        ],
+        { timeout: 120_000, maxBuffer: 8 * 1024 * 1024 },
+      );
+      const mp4Buffer = fs.readFileSync(outputPath);
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Disposition', 'attachment; filename="scholar-os-promo-60s.mp4"');
+      res.setHeader('Content-Length', String(mp4Buffer.length));
+      res.send(mp4Buffer);
+    } catch (error) {
+      handleApiError(res, error, 'Failed to transcode promo video to MP4');
+    } finally {
+      try {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      } catch {
+        // ignore temp cleanup failure
+      }
+    }
+  },
+);
+
 // 14. Custom Local PyTorch Inference Server Health & Proxy (for ml/local_inference_server.py)
 async function parsePyTorchBaseUrl(serverUrl?: string): Promise<URL | null> {
   const base = (serverUrl || 'http://localhost:8008').trim().replace(/\/+$/, '');
@@ -2868,6 +3078,346 @@ app.all('/api/verify-license', async (req, res) => {
   });
   const text = await webRes.text();
   res.status(webRes.status).send(text);
+});
+
+// ─── Multi-Language Code Runner API (Compiler Explorer sandbox, allowlisted IDs) ───
+const ALLOWED_GODBOLT_COMPILERS: Record<string, { label: string; lang: string }> = {
+  python312: { label: 'Python 3.12', lang: 'python' },
+  g141: { label: 'C++ (GCC 14.1)', lang: 'cpp' },
+  cg141: { label: 'C (GCC 14.1)', lang: 'c' },
+  r1890: { label: 'Rust 1.89', lang: 'rust' },
+  gl1260: { label: 'Go 1.26', lang: 'go' },
+  java2100: { label: 'Java 21', lang: 'java' },
+  kotlinc2500: { label: 'Kotlin 2.5', lang: 'kotlin' },
+  swift603: { label: 'Swift 6.0', lang: 'swift' },
+  dotnet100csharpcoreclr: { label: 'C# (.NET 10)', lang: 'csharp' },
+  ruby347: { label: 'Ruby 3.4', lang: 'ruby' },
+  ghc984: { label: 'Haskell (GHC 9.8)', lang: 'haskell' },
+  z0141: { label: 'Zig 0.14', lang: 'zig' },
+  dart394: { label: 'Dart 3.9', lang: 'dart' },
+  lua547: { label: 'Lua 5.4', lang: 'lua' },
+  perl5440: { label: 'Perl 5.44', lang: 'perl' },
+  scalac390: { label: 'Scala 3.9', lang: 'scala' },
+  julia_1_10_0: { label: 'Julia 1.10', lang: 'julia' },
+  ocaml5502: { label: 'OCaml 5.5', lang: 'ocaml' },
+  gfortran143: { label: 'Fortran 14.3', lang: 'fortran' },
+  fpc322: { label: 'Pascal (FPC 3.2)', lang: 'pascal' },
+  nim242: { label: 'Nim 2.4', lang: 'nim' },
+  racket86: { label: 'Racket 8.6', lang: 'racket' },
+  gnat143: { label: 'Ada (GNAT 14)', lang: 'ada' },
+  crystal192: { label: 'Crystal 1.9', lang: 'crystal' },
+  dmd21120: { label: 'D (DMD 2.112)', lang: 'd' },
+  gnucobol32: { label: 'COBOL (GnuCOBOL 3.2)', lang: 'cobol' },
+};
+
+const codeRunBuckets = new Map<string, { count: number; resetAt: number }>();
+
+app.get('/api/code/runtimes', (_req, res) => {
+  const compilers = Object.entries(ALLOWED_GODBOLT_COMPILERS).map(([id, meta]) => ({
+    id,
+    label: meta.label,
+    lang: meta.lang,
+    provider: 'compiler-explorer',
+  }));
+  res.json({ ok: true, count: compilers.length, compilers });
+});
+
+app.post('/api/code/run', async (req, res) => {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local').split(',')[0].trim();
+  const nowMs = Date.now();
+  const bucket = codeRunBuckets.get(ip);
+  if (!bucket || nowMs > bucket.resetAt) {
+    codeRunBuckets.set(ip, { count: 1, resetAt: nowMs + 60_000 });
+  } else {
+    bucket.count += 1;
+    if (bucket.count > 25) {
+      res.status(429).json({ ok: false, error: 'Too many code runs per minute. Wait a moment and retry.' });
+      return;
+    }
+  }
+
+  const { compilerId, source, stdin, args } = (req.body || {}) as {
+    compilerId?: unknown;
+    source?: unknown;
+    stdin?: unknown;
+    args?: unknown;
+  };
+  const safeCompilerId = typeof compilerId === 'string' ? compilerId.trim() : '';
+  if (!Object.prototype.hasOwnProperty.call(ALLOWED_GODBOLT_COMPILERS, safeCompilerId)) {
+    res.status(400).json({ ok: false, error: 'Unsupported or disallowed compiler ID.' });
+    return;
+  }
+  if (typeof source !== 'string' || source.length === 0 || source.length > 64_000) {
+    res.status(400).json({ ok: false, error: 'Source code must be between 1 and 64,000 characters.' });
+    return;
+  }
+  const safeStdin = typeof stdin === 'string' ? stdin.slice(0, 8_000) : '';
+  const safeArgs = Array.isArray(args)
+    ? args.filter((a): a is string => typeof a === 'string').slice(0, 8).map((a) => a.slice(0, 80))
+    : [];
+
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 18_000);
+  try {
+    const upstream = await fetch(
+      `https://godbolt.org/api/compiler/${encodeURIComponent(safeCompilerId)}/compile`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          source,
+          options: {
+            compilerOptions: { executorRequest: true },
+            executeParameters: { args: safeArgs, stdin: safeStdin },
+            filters: { execute: true },
+          },
+        }),
+        signal: controller.signal,
+      },
+    );
+    if (!upstream.ok) {
+      const errText = await upstream.text().catch(() => '');
+      res.status(502).json({
+        ok: false,
+        error: `Sandbox returned HTTP ${upstream.status}${errText ? `: ${errText.slice(0, 160)}` : ''}`,
+      });
+      return;
+    }
+    const data = (await upstream.json()) as {
+      code?: number;
+      didExecute?: boolean;
+      timedOut?: boolean;
+      stdout?: Array<{ text?: string }>;
+      stderr?: Array<{ text?: string }>;
+      execTime?: number;
+      buildResult?: {
+        code?: number;
+        stdout?: Array<{ text?: string }>;
+        stderr?: Array<{ text?: string }>;
+      };
+    };
+
+    const stdout = (data.stdout ?? []).map((l) => l.text ?? '').join('\n');
+    const stderr = (data.stderr ?? []).map((l) => l.text ?? '').join('\n');
+    const buildStderr = (data.buildResult?.stderr ?? []).map((l) => l.text ?? '').join('\n');
+    const buildCode = data.buildResult?.code ?? 0;
+
+    res.json({
+      ok: true,
+      compilerId: safeCompilerId,
+      compilerLabel: ALLOWED_GODBOLT_COMPILERS[safeCompilerId].label,
+      didExecute: Boolean(data.didExecute),
+      timedOut: Boolean(data.timedOut),
+      exitCode: typeof data.code === 'number' ? data.code : buildCode,
+      buildCode,
+      stdout,
+      stderr,
+      compileError: buildCode !== 0 || (!data.didExecute && buildStderr) ? buildStderr : '',
+      execTimeMs: typeof data.execTime === 'number' ? data.execTime : Date.now() - startedAt,
+    });
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    res.status(isAbort ? 504 : 502).json({
+      ok: false,
+      error: isAbort
+        ? 'Execution timed out after 18s.'
+        : err instanceof Error
+        ? err.message
+        : 'Compiler sandbox unreachable.',
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+});
+
+// ─── AI Health Endpoint (booleans only, never leaks API keys) ───
+app.get('/api/ai/health', (_req, res) => {
+  const avail = getProviderAvailability();
+  const configuredCount = Object.values(avail).filter(Boolean).length;
+  res.json({
+    ok: true,
+    configuredCount,
+    totalProviders: Object.keys(avail).length,
+    providers: {
+      gemini: { configured: avail.gemini, models: PROVIDER_MODELS.gemini },
+      groq: { configured: avail.groq, models: PROVIDER_MODELS.groq },
+      claude: { configured: avail.claude, models: PROVIDER_MODELS.claude },
+      openrouter: { configured: avail.openrouter, models: PROVIDER_MODELS.openrouter },
+      openaiCompat: { configured: avail['openai-compat'], models: PROVIDER_MODELS['openai-compat'] },
+      localWebGpu: { configured: true, models: ['onnx-community/Qwen2.5-0.5B-Instruct', 'onnx-community/Florence-2-base-ft'] },
+    },
+    fallbackOrder: ['gemini', 'groq', 'claude', 'openrouter', 'openai-compat', 'localWebGpu'],
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// ─── Admin-Gated Redirects & Profit Links Manager (/r/:slug) ───
+interface RedirectRecord {
+  slug: string;
+  label: string;
+  targetUrl: string;
+  category: 'revenue' | 'school' | 'social' | 'campaign';
+  hits: number;
+  createdAt: string;
+}
+
+const REDIRECTS_DIR = path.resolve(__dirname, '.data');
+const REDIRECTS_FILE = path.join(REDIRECTS_DIR, 'redirects.json');
+
+const DEFAULT_REDIRECTS: RedirectRecord[] = [
+  { slug: 'beta', label: 'Public Beta Access', targetUrl: '/?view=pricing', category: 'campaign', hits: 0, createdAt: '2026-01-01T00:00:00.000Z' },
+  { slug: 'patreon', label: 'Patreon Checkout ($5/mo)', targetUrl: 'https://www.patreon.com/', category: 'revenue', hits: 0, createdAt: '2026-01-01T00:00:00.000Z' },
+  { slug: 'olevel', label: 'O Level Past Papers', targetUrl: 'https://pastpapers.papacambridge.com/', category: 'campaign', hits: 0, createdAt: '2026-01-01T00:00:00.000Z' },
+  { slug: 'vu', label: 'VU Past Papers Hub', targetUrl: 'https://vubuddy.com/', category: 'school', hits: 0, createdAt: '2026-01-01T00:00:00.000Z' },
+];
+
+function loadRedirects(): RedirectRecord[] {
+  try {
+    if (fs.existsSync(REDIRECTS_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(REDIRECTS_FILE, 'utf8'));
+      if (Array.isArray(raw)) return raw;
+    }
+  } catch {
+    // fallback to defaults
+  }
+  return DEFAULT_REDIRECTS.map((r) => ({ ...r }));
+}
+
+function saveRedirects(list: RedirectRecord[]): void {
+  try {
+    if (!fs.existsSync(REDIRECTS_DIR)) fs.mkdirSync(REDIRECTS_DIR, { recursive: true });
+    fs.writeFileSync(REDIRECTS_FILE, JSON.stringify(list, null, 2), 'utf8');
+  } catch (err) {
+    console.warn('Could not persist redirects:', err);
+  }
+}
+
+let redirectsStore: RedirectRecord[] = loadRedirects();
+
+function requireValidAdminReceipt(req: express.Request, res: express.Response): boolean {
+  const receipt = String(req.headers['x-admin-receipt'] || '').trim();
+  const deviceId = String(req.headers['x-admin-device-id'] || '').trim();
+  if (!receipt || !deviceId || !verifyAdminReceipt(receipt, deviceId)) {
+    res.status(401).json({ ok: false, error: 'Valid owner admin session required.' });
+    return false;
+  }
+  return true;
+}
+
+function isSafeRedirectTarget(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+app.get('/r/:slug', (req, res) => {
+  const slug = String(req.params.slug || '').toLowerCase().trim();
+  const entry = redirectsStore.find((r) => r.slug === slug);
+  if (!entry || !isSafeRedirectTarget(entry.targetUrl)) {
+    res.status(404).send('Redirect link not found.');
+    return;
+  }
+  entry.hits += 1;
+  saveRedirects(redirectsStore);
+  res.redirect(302, entry.targetUrl);
+});
+
+app.get('/api/admin/redirects', (req, res) => {
+  setAdminNoCacheHeaders(res);
+  if (!requireValidAdminReceipt(req, res)) return;
+  res.json({ ok: true, redirects: redirectsStore });
+});
+
+app.post('/api/admin/redirects', (req, res) => {
+  setAdminNoCacheHeaders(res);
+  if (!requireValidAdminReceipt(req, res)) return;
+  const { slug, label, targetUrl, category } = (req.body || {}) as {
+    slug?: unknown;
+    label?: unknown;
+    targetUrl?: unknown;
+    category?: unknown;
+  };
+  const safeSlug = String(slug || '').toLowerCase().replace(/[^a-z0-9-_]/g, '').slice(0, 40);
+  const safeTarget = String(targetUrl || '').trim().slice(0, 600);
+  const safeLabel = String(label || safeSlug).trim().slice(0, 80);
+  const safeCat =
+    category === 'revenue' || category === 'school' || category === 'social' || category === 'campaign'
+      ? category
+      : 'campaign';
+
+  if (!safeSlug || !isSafeRedirectTarget(safeTarget)) {
+    res.status(400).json({ ok: false, error: 'Provide a valid slug and http(s) or relative target URL.' });
+    return;
+  }
+  const existingIdx = redirectsStore.findIndex((r) => r.slug === safeSlug);
+  const record: RedirectRecord = {
+    slug: safeSlug,
+    label: safeLabel || safeSlug,
+    targetUrl: safeTarget,
+    category: safeCat,
+    hits: existingIdx >= 0 ? redirectsStore[existingIdx].hits : 0,
+    createdAt: existingIdx >= 0 ? redirectsStore[existingIdx].createdAt : new Date().toISOString(),
+  };
+  if (existingIdx >= 0) redirectsStore[existingIdx] = record;
+  else redirectsStore = [record, ...redirectsStore];
+  saveRedirects(redirectsStore);
+  res.json({ ok: true, redirect: record, redirects: redirectsStore });
+});
+
+app.delete('/api/admin/redirects/:slug', (req, res) => {
+  setAdminNoCacheHeaders(res);
+  if (!requireValidAdminReceipt(req, res)) return;
+  const slug = String(req.params.slug || '').toLowerCase().trim();
+  redirectsStore = redirectsStore.filter((r) => r.slug !== slug);
+  saveRedirects(redirectsStore);
+  res.json({ ok: true, redirects: redirectsStore });
+});
+
+// ─── Admin-Gated Developer & Backend Diagnostics Endpoint ───
+app.get('/api/dev/status', (req, res) => {
+  setAdminNoCacheHeaders(res);
+  if (!requireValidAdminReceipt(req, res)) return;
+  const mem = process.memoryUsage();
+  const avail = getProviderAvailability();
+  res.json({
+    ok: true,
+    nodeVersion: process.version,
+    env: process.env.NODE_ENV || 'development',
+    uptimeSec: Math.round(process.uptime()),
+    memoryMb: {
+      rss: Math.round((mem.rss / 1024 / 1024) * 10) / 10,
+      heapUsed: Math.round((mem.heapUsed / 1024 / 1024) * 10) / 10,
+    },
+    aiProviders: avail,
+    services: {
+      databaseSql: Boolean(process.env.SQL_HOST || process.env.DATABASE_URL),
+      firebaseAdmin: Boolean(process.env.FIREBASE_PROJECT_ID || process.env.GCLOUD_PROJECT),
+      patreonConfigured: Boolean(process.env.PATREON_CLIENT_ID && process.env.PATREON_CLIENT_SECRET),
+      adminPasswordSource: getActiveAdminRecord()?.source || 'unconfigured',
+      edgeTtsReady: true,
+      compilerSandboxCount: Object.keys(ALLOWED_GODBOLT_COMPILERS).length,
+    },
+    redirectsCount: redirectsStore.length,
+    totalRedirectHits: redirectsStore.reduce((s, r) => s + r.hits, 0),
+    endpoints: [
+      { method: 'GET', path: '/api/ai/health', auth: 'public', desc: 'AI provider readiness & fallback order' },
+      { method: 'GET', path: '/api/ai/providers', auth: 'public', desc: 'Live discovered models per provider' },
+      { method: 'GET', path: '/api/code/runtimes', auth: 'public', desc: 'Verified 26+ Compiler Explorer runtimes' },
+      { method: 'POST', path: '/api/code/run', auth: 'public (rate-limited)', desc: 'Execute code safely in sandbox' },
+      { method: 'GET', path: '/api/dev/status', auth: 'admin receipt', desc: 'Runtime diagnostics & service health' },
+      { method: 'GET', path: '/api/admin/redirects', auth: 'admin receipt', desc: 'Profit & campaign redirect manager' },
+    ],
+    timestamp: new Date().toISOString(),
+  });
 });
 
 async function startServer() {

@@ -171,6 +171,7 @@ export const Lab3DStudioApp: React.FC = () => {
   const [sceneId, setSceneId] = useState<LabSceneId>('titration');
   const [camView, setCamView] = useState<CameraViewKey>('hero');
   const [lightingKey, setLightingKey] = useState<LightingPresetKey>('studio');
+  const [qualityMode, setQualityMode] = useState<'balanced' | 'ultra'>('balanced');
   const [playing, setPlaying] = useState(true);
   const [hudVisible, setHudVisible] = useState(true);
   const [ready, setReady] = useState(false);
@@ -314,7 +315,7 @@ export const Lab3DStudioApp: React.FC = () => {
       powerPreference: isSoftwareGl ? 'default' : 'high-performance',
       alpha: false,
     });
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -360,7 +361,8 @@ export const Lab3DStudioApp: React.FC = () => {
     const keyLight = new THREE.DirectionalLight(initPreset.keyHex, initPreset.keyInt);
     keyLight.position.set(5.5, 9.2, 6.4);
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.set(isSoftwareGl ? 1024 : 2048, isSoftwareGl ? 1024 : 2048);
+    const initShadowRes = qualityMode === 'ultra' && !isSoftwareGl ? 2048 : 1024;
+    keyLight.shadow.mapSize.set(initShadowRes, initShadowRes);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 26;
     keyLight.shadow.camera.left = -6;
@@ -369,7 +371,7 @@ export const Lab3DStudioApp: React.FC = () => {
     keyLight.shadow.camera.bottom = -6;
     keyLight.shadow.bias = -0.0004;
     keyLight.shadow.normalBias = 0.02;
-    keyLight.shadow.radius = 3;
+    keyLight.shadow.radius = 2.5;
     scene.add(keyLight);
 
     const rimLight = new THREE.DirectionalLight(initPreset.rimHex, initPreset.rimInt);
@@ -380,15 +382,15 @@ export const Lab3DStudioApp: React.FC = () => {
     fillLight.position.set(-4.5, 3.2, 5.5);
     scene.add(fillLight);
 
-    // Studio softbox area lights (real GPU only for elongated glossy specular streaks)
-    if (!isSoftwareGl) {
+    // Studio softbox area lights (Ultra real-GPU mode only to keep laptops cool & 60fps)
+    if (!isSoftwareGl && qualityMode === 'ultra') {
       RectAreaLightUniformsLib.init();
-      const keyBox = new THREE.RectAreaLight(0xfff7ed, 3.2, 5.5, 2.6);
+      const keyBox = new THREE.RectAreaLight(0xfff7ed, 3.0, 5.5, 2.6);
       keyBox.position.set(3.2, 6.8, 3.5);
       keyBox.lookAt(0, 1.4, 0);
       scene.add(keyBox);
 
-      const rimBox = new THREE.RectAreaLight(0x7dd3fc, 2.6, 4.6, 2.2);
+      const rimBox = new THREE.RectAreaLight(0x7dd3fc, 2.4, 4.6, 2.2);
       rimBox.position.set(-4.6, 3.8, -4.0);
       rimBox.lookAt(0, 1.4, 0);
       scene.add(rimBox);
@@ -421,17 +423,15 @@ export const Lab3DStudioApp: React.FC = () => {
     shadowDisc.position.y = 0.015;
     scene.add(shadowDisc);
 
-    // Subtle atmospheric lab dust motes (zero per-frame allocations)
-    const dustCount = 72;
+    // Subtle atmospheric lab dust motes (transform-only drift, zero per-frame buffer uploads)
+    const dustCount = 64;
     const dustPositions = new Float32Array(dustCount * 3);
-    const dustPhases = new Float32Array(dustCount);
     for (let i = 0; i < dustCount; i++) {
       const r = 1.6 + ((i * 37) % 100) / 100 * 5.4;
       const a = i * 2.39996;
       dustPositions[i * 3] = Math.cos(a) * r;
       dustPositions[i * 3 + 1] = 0.45 + ((i * 19) % 100) / 100 * 4.2;
       dustPositions[i * 3 + 2] = Math.sin(a) * r;
-      dustPhases[i] = i * 0.61;
     }
     const dustGeo = new THREE.BufferGeometry();
     dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
@@ -464,14 +464,14 @@ export const Lab3DStudioApp: React.FC = () => {
     const stageFrame = createStudioStageFrame(sharedMats);
     scene.add(stageFrame.group);
 
-    // GPU-only subtle bloom post-processing pipeline (skipped on software WebGL)
+    // GPU-only quarter-res bloom (4x faster fill rate with smoother soft halo)
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
-    if (!isSoftwareGl) {
+    if (!isSoftwareGl && qualityMode === 'ultra') {
       composer = new EffectComposer(renderer);
       composer.addPass(new RenderPass(scene, camera));
       bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(Math.floor(width / 2), Math.floor(height / 2)),
+        new THREE.Vector2(Math.max(128, Math.floor(width / 4)), Math.max(128, Math.floor(height / 4))),
         initPreset.bloomStrength,
         0.38,
         0.92,
@@ -514,7 +514,7 @@ export const Lab3DStudioApp: React.FC = () => {
       renderer.setSize(w, h, false);
       if (composer) {
         composer.setSize(w, h);
-        bloomPass?.resolution.set(Math.floor(w / 2), Math.floor(h / 2));
+        bloomPass?.resolution.set(Math.max(128, Math.floor(w / 4)), Math.max(128, Math.floor(h / 4)));
       }
     });
     ro.observe(host);
@@ -564,6 +564,12 @@ export const Lab3DStudioApp: React.FC = () => {
 
     const loop = (now: number) => {
       if (disposed) return;
+      if (document.hidden) {
+        timerId = window.setTimeout(() => {
+          if (!disposed) rafId = requestAnimationFrame(loop);
+        }, 250);
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       const eng = engineRef.current;
@@ -572,7 +578,7 @@ export const Lab3DStudioApp: React.FC = () => {
         eng.activeRig?.tick(elapsed, dt, simRef.current);
 
         if (eng.camTransitionActive) {
-          const lambda = 6.5;
+          const lambda = 7.0;
           camera.position.x = THREE.MathUtils.damp(camera.position.x, _camGoalPos.x, lambda, dt);
           camera.position.y = THREE.MathUtils.damp(camera.position.y, _camGoalPos.y, lambda, dt);
           camera.position.z = THREE.MathUtils.damp(camera.position.z, _camGoalPos.z, lambda, dt);
@@ -587,13 +593,9 @@ export const Lab3DStudioApp: React.FC = () => {
           }
         }
 
-        // Gentle atmospheric dust drift (zero GC allocations)
-        const dPos = dustGeo.attributes.position as THREE.BufferAttribute;
-        for (let i = 0; i < dustCount; i++) {
-          const y = dPos.getY(i) + Math.sin(elapsed * 0.55 + dustPhases[i]) * 0.0016;
-          dPos.setY(i, y > 4.7 ? 0.45 : y < 0.35 ? 4.5 : y);
-        }
-        dPos.needsUpdate = true;
+        // Transform-only dust drift (zero CPU->GPU buffer uploads per frame)
+        dustPoints.rotation.y = elapsed * 0.028;
+        dustPoints.position.y = Math.sin(elapsed * 0.36) * 0.08;
 
         controls.update();
         if (composer) composer.render();
@@ -640,7 +642,7 @@ export const Lab3DStudioApp: React.FC = () => {
       }
       engineRef.current = null;
     };
-  }, []);
+  }, [qualityMode]);
 
   // Apply lighting mood preset cleanly without recreating the WebGL context
   useEffect(() => {
@@ -793,6 +795,24 @@ export const Lab3DStudioApp: React.FC = () => {
                 }`}
               >
                 {v === 'detail' ? 'Close' : v}
+              </button>
+            ))}
+          </div>
+          <div className="hidden lg:flex items-center bg-white/5 rounded-lg p-0.5">
+            {(['balanced', 'ultra'] as const).map((qm) => (
+              <button
+                key={qm}
+                type="button"
+                title={qm === 'balanced' ? 'Balanced 60fps mode (low lag)' : 'Ultra bloom + softbox lighting'}
+                onClick={() => {
+                  soundFx.playDockTap();
+                  setQualityMode(qm);
+                }}
+                className={`px-2 py-1 rounded-md text-[11px] capitalize cursor-pointer ${
+                  qualityMode === qm ? 'bg-emerald-600 text-white font-semibold' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {qm === 'balanced' ? 'Fast' : 'Ultra'}
               </button>
             ))}
           </div>

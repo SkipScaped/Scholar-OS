@@ -6,6 +6,7 @@ import {
   LOCAL_HF_PRESETS,
   LOCAL_TEXT_PRESETS,
   LOCAL_VISION_PRESETS,
+  migrateVisionModelId,
   resolveModelPreset,
   type ChatTurn,
   type LocalComputeDevice,
@@ -30,6 +31,7 @@ export {
   LOCAL_VISION_PRESETS,
   FEATURED_OFFLINE_MODEL_IDS,
   CANONICAL_MODEL_CACHE_NAME,
+  migrateVisionModelId,
   resolveModelPreset,
   extractJsonObject,
   isValidModelSlug,
@@ -310,7 +312,7 @@ export async function getCachedLocalModelIds(): Promise<string[]> {
 }
 
 export async function isModelCachedInBrowser(modelId: string): Promise<boolean> {
-  const preset = resolveModelPreset(modelId);
+  const preset = resolveModelPreset(migrateVisionModelId(modelId));
   const info = await inspectSingleCachedModel(preset.id);
   return info.cached;
 }
@@ -323,7 +325,7 @@ export async function initLocalModel(
   maxThreads?: number,
 ): Promise<void> {
   assertLicensed();
-  const preset = resolveModelPreset(modelId);
+  const preset = resolveModelPreset(migrateVisionModelId(modelId));
   if (
     (snapshot.status === 'ready' || snapshot.status === 'generating') &&
     snapshot.modelId === preset.id &&
@@ -584,10 +586,7 @@ export async function runLocalVision(opts: {
   onToken?: (token: string, accumulated: string) => void;
 }): Promise<string> {
   assertLicensed();
-  const rawId = opts.modelId || 'onnx-community/Florence-2-base-ft';
-  const modelId = /^onnx-community\/smolvlm/i.test(rawId.trim())
-    ? 'onnx-community/Florence-2-base-ft'
-    : rawId.trim();
+  const modelId = migrateVisionModelId(opts.modelId || 'onnx-community/Florence-2-base-ft');
   const device = opts.device || 'auto';
   const preset = resolveModelPreset(modelId);
   const blocked = isOfflineBlocked(Boolean(opts.offlineOnly));

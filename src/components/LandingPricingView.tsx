@@ -39,14 +39,17 @@ import {
   ServicePixelArt,
   TrailCanvas,
 } from './landing/PixelGraphics';
+import { AwardCursorSpotlight, FilmGrainOverlay } from './landing/MotionStackLayer';
 import { TOKENS } from './landing/glyphs';
 import {
   CORE_PILLARS,
+  DISTRACTION_VS_FOCUS_ROWS,
   FAQS,
   FOUR_STEPS,
   HERO_CYCLE,
   LOCAL_AI_MODELS,
   PATREON_INCLUDED,
+  STUDENT_IMPACT_PILLARS,
   type PillarId,
 } from './landing/landingData';
 
@@ -64,6 +67,7 @@ export interface LandingPricingViewProps {
 }
 
 const NAV_LINKS = [
+  { label: 'Showcase', id: 'showcase' },
   { label: 'Workspace', id: 'workspace' },
   { label: 'Local AI', id: 'local-ai' },
   { label: 'All Boards', id: 'boards' },
@@ -253,10 +257,10 @@ function LandingContent({
   const isUnlocked = licenseStatus === 'unlocked' && Boolean(license);
   const patreonUrl = getConfiguredPatreonUrl();
   const buyWhatsAppUrl = buildWhatsAppUrl(
-    'Hi! I would like to buy a Scholar OS 1-device license key ($5/mo).',
+    'Hi! I would like to partner, pilot Scholar OS at my school, or ask about the project.',
   );
   const investWhatsAppUrl = buildWhatsAppUrl(
-    'Hi! I am interested in investing in Scholar OS and would love to discuss the project.',
+    'Hi! I am interested in supporting or partnering with Scholar OS and would love to discuss the project.',
   );
   const licenseApiUrl = getConfiguredLicenseApiUrl();
   const patreonClientId = getConfiguredPatreonClientId();
@@ -319,6 +323,8 @@ function LandingContent({
     <div ref={contentRef} className="relative min-h-full">
       <ScrollProgressBar />
       <TrailCanvas />
+      <AwardCursorSpotlight />
+      <FilmGrainOverlay />
 
       {/* Sticky 3-Zone Neo-Swiss Header */}
       <header
@@ -411,16 +417,18 @@ function LandingContent({
               ))}
             </div>
             <div className="pt-2 flex flex-col gap-2">
-              {patreonUrl && (
-                <a
-                  href={patreonUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-swiss w-full justify-center text-sm !bg-[var(--rust)] !text-[var(--paper)] !border-[var(--rust)]"
+              {onReturnToOs && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onReturnToOs();
+                  }}
+                  className="btn-swiss w-full justify-center text-sm !bg-[var(--green)] !text-[var(--ink)] !border-[var(--ink)]"
                 >
-                  <span>Unlock on Patreon · $5/mo</span>
-                  <PixelIcon name="arrow-ur" size={12} />
-                </a>
+                  <span>Launch Scholar OS Free</span>
+                  <PixelIcon name="arrow-right" size={12} />
+                </button>
               )}
               <a
                 href={buyWhatsAppUrl}
@@ -428,16 +436,9 @@ function LandingContent({
                 rel="noopener noreferrer"
                 className="btn-swiss w-full justify-center text-sm !bg-[#15803d] !text-white !border-[#15803d]"
               >
-                <span>Buy via WhatsApp · {DEFAULT_WHATSAPP_LOCAL_DISPLAY}</span>
+                <span>School Pilot · WhatsApp {DEFAULT_WHATSAPP_LOCAL_DISPLAY}</span>
                 <PixelIcon name="arrow-ur" size={12} />
               </a>
-              <button
-                type="button"
-                onClick={() => handleJumpToUnlock(true)}
-                className="btn-swiss-outline w-full justify-center text-sm !text-[var(--paper)] !border-[var(--paper)]"
-              >
-                {isUnlocked ? 'License Status' : 'Enter License Key'}
-              </button>
             </div>
           </div>
         )}
@@ -460,16 +461,30 @@ function LandingContent({
             >
               <div>
                 <p className="font-semibold text-[var(--ink)]">SCHOLAR OS</p>
-                <p className="text-[var(--ink)]/80">Made by Muhammad Aaliyan Adnan</p>
+                <p className="text-[var(--ink)]/80">Built by students, for students &amp; teachers</p>
               </div>
               <div>
-                <p className="font-semibold text-[var(--ink)]">ALL BOARDS, CURRICULA &amp; UNIVERSITIES</p>
+                <p className="font-semibold text-[var(--ink)]">WEB-BASED OS + INSTALLABLE MOBILE PWA</p>
                 <p className="text-[var(--ink)]/80">Offline-first. Zero internet after load.</p>
               </div>
               <div className="sm:text-right">
-                <p className="font-semibold text-[var(--rust-text)]">PATREON OR WHATSAPP · $5 / MONTH</p>
-                <p className="text-[var(--ink)]/80">1-device license · All boards included</p>
+                <p className="font-semibold text-[var(--green)]">100% FREE · OPEN ACCESS</p>
+                <p className="text-[var(--ink)]/80">All boards, mobile app &amp; Teacher LMS</p>
               </div>
+            </div>
+
+            {/* Public Beta Notice */}
+            <div
+              data-gsap-hero-item
+              role="note"
+              className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border border-[var(--ink)] bg-[var(--ink)] text-[var(--sodium)] text-[11px] font-mono-tech"
+            >
+              <span className="font-semibold tracking-wide">
+                BETA · STILL IN DEVELOPMENT
+              </span>
+              <span className="opacity-90">
+                You are using the web beta — the full native Scholar OS (desktop, Linux &amp; Rust runtime) is still in active development.
+              </span>
             </div>
 
             {/* Generative Interactive Pixel Wordmark */}
@@ -497,29 +512,28 @@ function LandingContent({
                   data-gsap-hero-item
                   className="t-h1 font-semibold tracking-tight text-[var(--ink)]"
                 >
-                  One calm, offline study OS built for every board on Earth.
+                  A free web OS &amp; mobile PWA built by students, for students and teachers.
                 </h1>
                 <p
                   data-gsap-hero-item
                   className="t-lead text-[var(--ink)]/90 max-w-2xl"
                 >
-                  103 indexed global boards, 10,000+ universities, 35 degree programs, plus any custom
-                  curriculum — powered by Gemini Hydrogen, Claude, ChatGPT, and real on-device AI,
-                  plus Scholar Code, 2D/3D STEM labs, and a universal offline file viewer.
+                  103 indexed global boards, 10,000+ universities, dedicated Scholar Pocket mobile
+                  app, Teacher LMS with moderated chat &amp; campus market, AI Datasets studio,
+                  on-device AI, Scholar Code, and 2D/3D STEM labs — free forever.
                 </p>
 
                 <div data-gsap-hero-item className="flex flex-wrap items-center gap-3 pt-1">
-                  {patreonUrl ? (
-                    <a
-                      href={patreonUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                  {onReturnToOs ? (
+                    <button
+                      type="button"
+                      onClick={onReturnToOs}
                       data-gsap-magnetic
                       className="btn-swiss text-sm font-semibold"
                     >
-                      <span>Unlock on Patreon · $5/mo</span>
-                      <PixelIcon name="arrow-ur" size={13} />
-                    </a>
+                      <span>Open Scholar OS Free</span>
+                      <PixelIcon name="arrow-right" size={13} />
+                    </button>
                   ) : (
                     <button
                       type="button"
@@ -527,8 +541,8 @@ function LandingContent({
                       data-gsap-magnetic
                       className="btn-swiss text-sm font-semibold"
                     >
-                      <span>Unlock on Patreon · $5/mo</span>
-                      <PixelIcon name="arrow-ur" size={13} />
+                      <span>Explore Free Access</span>
+                      <PixelIcon name="arrow-right" size={13} />
                     </button>
                   )}
 
@@ -540,31 +554,19 @@ function LandingContent({
                     data-gsap-magnetic
                     className="btn-swiss text-sm font-semibold !bg-[#15803d] !text-white !border-[var(--ink)] hover:!bg-[#166534]"
                   >
-                    <span>Buy via WhatsApp</span>
+                    <span>School Pilot · WhatsApp</span>
                     <PixelIcon name="arrow-ur" size={13} />
                   </a>
 
-                  {isUnlocked && onReturnToOs ? (
-                    <button
-                      type="button"
-                      onClick={onReturnToOs}
-                      data-gsap-magnetic
-                      className="btn-swiss-outline text-sm font-semibold"
-                    >
-                      <span>Return to Scholar OS</span>
-                      <PixelIcon name="arrow-right" size={13} />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleJumpToUnlock(true)}
-                      data-gsap-magnetic
-                      className="btn-swiss-outline text-sm font-semibold"
-                    >
-                      <span>Enter License Key</span>
-                      <PixelIcon name="arrow-right" size={13} />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection('workspace')}
+                    data-gsap-magnetic
+                    className="btn-swiss-outline text-sm font-semibold"
+                  >
+                    <span>Preview Apps</span>
+                    <PixelIcon name="arrow-right" size={13} />
+                  </button>
                 </div>
               </div>
 
@@ -576,7 +578,7 @@ function LandingContent({
                 <div className="grid grid-cols-3 border-b border-[var(--ink)] text-xs font-mono-tech">
                   {(
                     [
-                      { id: 'patreon', label: 'Unlock $5/mo' },
+                      { id: 'patreon', label: '100% Free' },
                       { id: 'boards', label: 'All Boards' },
                       { id: 'pillar', label: `Pillar ${currentPillarObj.num}` },
                     ] as const
@@ -606,24 +608,24 @@ function LandingContent({
                   {spotlightMode === 'patreon' && (
                     <>
                       <div className="space-y-2">
-                        <p className="font-mono-tech text-xs font-semibold text-[var(--rust-text)]">
-                          PATREON OR WHATSAPP · 1 DEVICE
+                        <p className="font-mono-tech text-xs font-semibold text-[var(--green)]">
+                          OPEN ACCESS · STUDENTS &amp; TEACHERS
                         </p>
                         <p className="text-base font-semibold leading-snug">
-                          Join on Patreon ($5/mo) or buy a 1-device license key directly on WhatsApp
-                          ({DEFAULT_WHATSAPP_LOCAL_DISPLAY}).
+                          Free web OS on desktop, dedicated 5-tab Scholar Pocket mobile PWA on
+                          phones, and built-in Teacher LMS for classrooms.
                         </p>
                         <p className="text-xs text-[var(--ink)]/80 leading-relaxed">
-                          Verified server-side and locked to the first device you activate. No free
-                          tier, no re-downloading AI weights on updates.
+                          No paywall, no license key required, zero forced lockouts. Your notes,
+                          datasets, and AI weights stay local-first on your device.
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleJumpToUnlock(true)}
+                        onClick={() => (onReturnToOs ? onReturnToOs() : handleJumpToUnlock(false))}
                         className="u-anim text-xs font-mono-tech font-semibold self-start cursor-pointer"
                       >
-                        {isUnlocked ? 'View active license ↓' : 'Go to license activation ↓'}
+                        {onReturnToOs ? 'Launch Scholar OS now →' : 'See what is included ↓'}
                       </button>
                     </>
                   )}
@@ -688,7 +690,7 @@ function LandingContent({
                 { count: '103', suffix: '', prefix: '', label: 'Indexed Global Boards' },
                 { count: '10000', suffix: '+', prefix: '', label: 'World Universities' },
                 { count: '35', suffix: '', prefix: '', label: 'Degree Programs' },
-                { count: '5', suffix: '/mo', prefix: '$', label: '1-Device Full Pass' },
+                { count: '0', suffix: '', prefix: '$', label: 'Free For Students & Teachers' },
               ].map((stat, idx) => (
                 <div
                   key={stat.label}
@@ -739,8 +741,8 @@ function LandingContent({
                 </h2>
               </div>
               <p className="t-small text-white/75 max-w-md" data-gsap-slide-right>
-                Select any pillar below to preview its interactive workflow. Full access unlocks
-                once your Patreon or WhatsApp license is verified on this device.
+                Select any pillar below to preview its interactive workflow. Everything inside
+                Scholar OS is free for students and teachers on desktop and mobile.
               </p>
               <div data-gsap-rule className="absolute bottom-0 left-0 right-0 h-px bg-white/20" />
             </div>
@@ -748,6 +750,7 @@ function LandingContent({
             <div
               className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 border border-white/25"
               data-gsap-stagger-group
+              data-gsap-scrub-scale
             >
               {CORE_PILLARS.map((pillar, idx) => {
                 const isActive = pillar.id === activePillar;
@@ -756,6 +759,7 @@ function LandingContent({
                     key={pillar.id}
                     type="button"
                     data-gsap-stagger
+                    data-gsap-tilt
                     onClick={() => setActivePillar(pillar.id)}
                     aria-pressed={isActive}
                     className={`text-left border-b lg:border-b-0 ${
@@ -882,7 +886,7 @@ function LandingContent({
                       </p>
                     </div>
                     <p className="font-mono-tech text-[11px] text-[var(--ink)]/70 border-t border-[var(--ink)]/30 pt-2">
-                      Requires active license
+                      Free · Offline browser cache
                     </p>
                   </div>
                 ))}
@@ -926,11 +930,107 @@ function LandingContent({
           </div>
         </section>
 
+        {/* BAND 4B — STUDENT IMPACT: LESS DISTRACTION, MORE GRADES (PAPER) */}
+        <section
+          id="impact"
+          data-surface="paper"
+          data-pager="05 Impact"
+          className="bg-[var(--paper)] text-[var(--ink)] sec-pad border-b border-[var(--ink)]"
+        >
+          <div className="swiss-container space-y-10">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 relative">
+              <div className="space-y-2 max-w-3xl">
+                <p className="font-mono-tech text-xs font-semibold text-[var(--blue)]">
+                  04 / STUDENT IMPACT · ALL BOARDS
+                </p>
+                <h2 className="t-h2 font-semibold" data-gsap-kinetic>
+                  Less distraction.{' '}
+                  <span className="font-serif-editorial italic font-normal text-[1.12em]">
+                    More grades.
+                  </span>{' '}
+                  Free for every student.
+                </h2>
+              </div>
+              <p className="t-small text-[var(--ink)]/85 max-w-md" data-gsap-slide-right>
+                Built by students to replace cluttered ad-heavy PDF mirrors, $20/month AI paywalls,
+                and noisy group chats with one calm, offline-first study OS for students and teachers.
+              </p>
+              <div data-gsap-rule className="absolute bottom-0 left-0 right-0 h-px bg-[var(--ink)]" />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border-2 border-[var(--ink)]" data-gsap-stagger-group>
+              {STUDENT_IMPACT_PILLARS.map((item, idx) => (
+                <article
+                  key={item.num}
+                  data-gsap-stagger
+                  className={`p-5 flex flex-col justify-between gap-4 bg-[var(--paper)] swiss-card-lift ${
+                    idx < STUDENT_IMPACT_PILLARS.length - 1
+                      ? 'border-b lg:border-b-0 sm:border-r border-[var(--ink)]'
+                      : ''
+                  }`}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-tech text-xs font-bold text-[var(--ink)]/65">
+                        {item.num}
+                      </span>
+                      <span
+                        className="font-mono-tech text-[10px] font-bold px-2 py-0.5 border border-[var(--ink)] text-[var(--paper)]"
+                        style={{ backgroundColor: item.accent }}
+                      >
+                        {item.metric}
+                      </span>
+                    </div>
+                    <h3 className="text-lg font-semibold leading-snug pt-1">{item.title}</h3>
+                    <p className="text-xs sm:text-sm text-[var(--ink)]/80 leading-relaxed">
+                      {item.detail}
+                    </p>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            <div className="border-2 border-[var(--ink)] overflow-x-auto" data-gsap-clip>
+              <table className="w-full text-left border-collapse min-w-[640px]">
+                <thead>
+                  <tr className="bg-[var(--ink)] text-[var(--paper)] font-mono-tech text-xs uppercase">
+                    <th className="py-3 px-4 w-[22%]">Study Area</th>
+                    <th className="py-3 px-4 w-[39%] border-l border-white/20 text-white/75">
+                      Scattered Distracted Tools
+                    </th>
+                    <th className="py-3 px-4 w-[39%] border-l border-white/20 text-[var(--sodium)]">
+                      Scholar OS · Calm Focus
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="text-xs sm:text-sm">
+                  {DISTRACTION_VS_FOCUS_ROWS.map((row, idx) => (
+                    <tr
+                      key={row.area}
+                      className={`border-t border-[var(--ink)] ${
+                        idx % 2 === 0 ? 'bg-[var(--paper)]' : 'bg-[var(--sodium)]/20'
+                      }`}
+                    >
+                      <td className="py-3.5 px-4 font-semibold">{row.area}</td>
+                      <td className="py-3.5 px-4 border-l border-[var(--ink)] text-[var(--ink)]/70">
+                        {row.scattered}
+                      </td>
+                      <td className="py-3.5 px-4 border-l border-[var(--ink)] font-medium text-[var(--ink)]">
+                        {row.scholarOs}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
         {/* BAND 5 — HOW IT WORKS (INK) */}
         <section
           id="how-it-works"
           data-surface="ink"
-          data-pager="05 How It Works"
+          data-pager="06 How It Works"
           className="bg-[var(--ink)] text-[var(--paper)] sec-pad border-b border-white/20"
         >
           <div className="swiss-container space-y-10">
@@ -985,7 +1085,7 @@ function LandingContent({
         <section
           id="faq"
           data-surface="paper"
-          data-pager="06 FAQ"
+          data-pager="07 FAQ"
           className="bg-[var(--paper)] text-[var(--ink)] sec-pad border-b border-[var(--ink)]"
         >
           <div className="swiss-container grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -997,8 +1097,8 @@ function LandingContent({
                 Clear answers, zero fine print.
               </h2>
               <p className="t-small text-[var(--ink)]/80">
-                Everything about Patreon or WhatsApp access, 1-device locking, investing, and
-                real offline AI caching.
+                Everything about free access, the Scholar Pocket mobile PWA, Teacher LMS,
+                school pilots, and real offline AI caching.
               </p>
             </div>
 
@@ -1023,28 +1123,28 @@ function LandingContent({
         <section
           id="unlock"
           data-surface="sodium"
-          data-pager="07 Unlock"
+          data-pager="08 Unlock"
           className="relative overflow-hidden bg-[var(--sodium)] text-[var(--ink)] py-14 lg:py-16 border-b border-[var(--ink)]"
         >
           <PixelKineticBackdrop variant="unlock" />
           <div className="swiss-container relative space-y-8">
             <div className="space-y-2 max-w-2xl pb-5 relative">
-              <p className="font-mono-tech text-xs font-semibold text-[var(--rust-text)]">
-                06 / LICENSE ACCESS &amp; DEVICE ACTIVATION
+              <p className="font-mono-tech text-xs font-semibold text-[var(--green)]">
+                06 / FREE COMMUNITY ACCESS &amp; OPTIONAL SUPPORT
               </p>
               <h2 className="t-h2 font-semibold" data-gsap-kinetic>
-                Unlock Scholar OS for $5 / month.
+                100% free for every student and teacher.
               </h2>
               <p className="t-body text-[var(--ink)]/85">
-                Access to the main desktop and Local AI stays locked until your license is verified
-                for this device. Subscribe on Patreon or buy a license key directly on WhatsApp — no
-                free bypasses.
+                Scholar OS is built by students, for students and teachers. Use every desktop app,
+                mobile PWA screen, AI dataset, and Teacher LMS tool at zero cost. Optional school
+                pilots and community support help keep cloud hosting alive.
               </p>
               <div data-gsap-rule className="absolute bottom-0 left-0 right-0 h-px bg-[var(--ink)]" />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-              {/* Left Panel: Patreon Membership */}
+              {/* Left Panel: Free Community Edition */}
               <div
                 data-gsap-slide-left
                 className="lg:col-span-6 border-2 border-[var(--ink)] bg-[var(--paper)] p-6 md:p-8 flex flex-col justify-between gap-6"
@@ -1052,41 +1152,40 @@ function LandingContent({
                 <div className="space-y-5">
                   <div className="flex items-start justify-between gap-4 border-b border-[var(--ink)] pb-4">
                     <div>
-                      <p className="font-mono-tech text-xs font-semibold text-[var(--rust-text)]">
-                        STEP 01 · GET YOUR KEY
+                      <p className="font-mono-tech text-xs font-semibold text-[var(--green)]">
+                        INCLUDED FOR EVERYONE
                       </p>
-                      <h3 className="text-xl font-semibold mt-1">Scholar OS Full Pass</h3>
+                      <h3 className="text-xl font-semibold mt-1">Scholar OS Community Edition</h3>
                     </div>
                     <div className="text-right shrink-0">
-                      <p className="text-3xl font-semibold font-mono-tech leading-none">$5</p>
-                      <p className="font-mono-tech text-xs text-[var(--ink)]/75 mt-1">/ month</p>
+                      <p className="text-3xl font-semibold font-mono-tech leading-none">$0</p>
+                      <p className="font-mono-tech text-xs text-[var(--ink)]/75 mt-1">free forever</p>
                     </div>
                   </div>
 
                   <div className="space-y-2.5">
-                    {patreonUrl ? (
+                    {onReturnToOs && (
+                      <button
+                        type="button"
+                        onClick={onReturnToOs}
+                        className="btn-swiss w-full justify-center text-sm font-semibold py-3.5"
+                      >
+                        <span>Launch Scholar OS Free</span>
+                        <PixelIcon name="arrow-right" size={14} />
+                      </button>
+                    )}
+
+                    {patreonUrl && (
                       <a
                         href={patreonUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="btn-swiss w-full justify-center text-sm font-semibold py-3.5"
+                        className="btn-swiss-outline w-full justify-center text-sm font-semibold py-3"
                         data-testid="patreon-unlock-link"
                       >
-                        <span>Unlock on Patreon ($5/mo)</span>
+                        <span>Support on Patreon (Optional)</span>
                         <PixelIcon name="arrow-ur" size={14} />
                       </a>
-                    ) : (
-                      <div className="space-y-2">
-                        <button
-                          type="button"
-                          disabled
-                          className="btn-swiss w-full justify-center text-sm font-semibold py-3.5 opacity-60 cursor-not-allowed"
-                          data-testid="patreon-unlock-disabled"
-                        >
-                          <span>Unlock on Patreon ($5/mo)</span>
-                          <PixelIcon name="arrow-ur" size={14} />
-                        </button>
-                      </div>
                     )}
 
                     <a
@@ -1094,9 +1193,9 @@ function LandingContent({
                       target="_blank"
                       rel="noopener noreferrer"
                       data-testid="whatsapp-buy-link"
-                      className="btn-swiss w-full justify-center text-sm font-semibold py-3.5 !bg-[#15803d] !text-white !border-[var(--ink)] hover:!bg-[#166534]"
+                      className="btn-swiss w-full justify-center text-sm font-semibold py-3 !bg-[#15803d] !text-white !border-[var(--ink)] hover:!bg-[#166534]"
                     >
-                      <span>Buy License Key via WhatsApp</span>
+                      <span>Partner / School Pilot · WhatsApp</span>
                       <PixelIcon name="arrow-ur" size={14} />
                     </a>
                     <p className="font-mono-tech text-[11px] text-[var(--ink)]/80 text-center">
@@ -1118,7 +1217,7 @@ function LandingContent({
                 </div>
 
                 <p className="font-mono-tech text-xs text-[var(--ink)]/75 border-t border-[var(--ink)] pt-4">
-                  Patreon or WhatsApp · 1-device server lock · All boards included
+                  100% Free · Web OS + Mobile PWA · Built for students &amp; teachers
                 </p>
               </div>
 
@@ -1170,7 +1269,7 @@ function LandingContent({
                       <div className="border border-[var(--mint)] bg-white/5 p-4 space-y-2 text-xs font-mono-tech">
                         <p className="text-[var(--mint)] font-semibold">STATUS: VERIFIED &amp; BOUND</p>
                         <p>TIER: {license.tier}</p>
-                        <p>METHOD: {license.method === 'patreon' ? 'Patreon OAuth' : 'License Key'}</p>
+                        <p>METHOD: {license.keyHint === 'FREE-OPEN-ACCESS' ? 'Free Open Access' : license.method === 'patreon' ? 'Patreon OAuth' : 'Optional Key'}</p>
                         <p>KEY: {license.keyHint}</p>
                         <p>
                           MODE:{' '}
@@ -1326,34 +1425,39 @@ function LandingContent({
             <div
               data-testid="invest-callout"
               data-gsap-pop
+              data-gsap-tilt
               className="border-2 border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4"
             >
               <div className="space-y-1 max-w-2xl">
                 <p className="font-mono-tech text-xs font-semibold text-[var(--rust-text)]">
-                  INVEST &amp; PARTNERSHIPS
+                  EQUITY ROUND &amp; PARTNERSHIPS
                 </p>
                 <h3 className="text-lg font-semibold">
-                  Interested in investing in Scholar OS?
+                  Interested in equity or backing Scholar OS?
                 </h3>
                 <p className="text-sm text-[var(--ink)]/85">
-                  Contact founder Muhammad Aaliyan Adnan directly on WhatsApp at{' '}
+                  The private equity pitch deck is restricted to the Admin Dashboard and shared on
+                  request. Contact founder Muhammad Aaliyan Adnan directly on WhatsApp at{' '}
                   <span className="font-mono-tech font-semibold text-[var(--ink)]">
                     {DEFAULT_WHATSAPP_LOCAL_DISPLAY}
                   </span>{' '}
-                  ({DEFAULT_WHATSAPP_INTL_DISPLAY}) for investment inquiries or partnerships.
+                  ({DEFAULT_WHATSAPP_INTL_DISPLAY}).
                 </p>
               </div>
-              <a
-                href={investWhatsAppUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="whatsapp-invest-link"
-                data-gsap-magnetic
-                className="btn-swiss shrink-0 justify-center text-sm font-semibold px-5 py-3"
-              >
-                <span>Invest · WhatsApp</span>
-                <PixelIcon name="arrow-ur" size={13} />
-              </a>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <a
+                  href={investWhatsAppUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="whatsapp-invest-link"
+                  data-gsap-magnetic
+                  data-gsap-float="4"
+                  className="btn-swiss shrink-0 justify-center text-sm font-semibold px-5 py-3"
+                >
+                  <span>Request Deck · WhatsApp</span>
+                  <PixelIcon name="arrow-ur" size={13} />
+                </a>
+              </div>
             </div>
           </div>
         </section>
@@ -1378,7 +1482,7 @@ function LandingContent({
                 Made by Muhammad Aaliyan Adnan
               </p>
               <p className="text-white/65">
-                Patreon or WhatsApp access · $5/month · 1-device server-verified license.
+                100% free web-based OS &amp; mobile PWA · Built by students, for students and teachers.
               </p>
               <p className="text-white/80 font-mono-tech pt-1">
                 WhatsApp (License Keys &amp; Investing):{' '}

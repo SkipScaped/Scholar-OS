@@ -153,26 +153,31 @@ export const AppIconTile: React.FC<AppIconTileProps> = ({
     <div
       className={cn(
         'relative shrink-0 inline-flex items-center justify-center bg-gradient-to-br text-white select-none',
-        'shadow-[0_6px_14px_-4px_rgba(2,6,23,0.45),inset_0_1px_0.5px_rgba(255,255,255,0.52),inset_0_-1px_2px_rgba(2,6,23,0.28)]',
-        'ring-1 ring-white/20 overflow-hidden',
+        'shadow-[0_6px_12px_-3px_rgba(2,6,23,0.4),inset_0_1.5px_0.5px_rgba(255,255,255,0.58),inset_0_-1.5px_2px_rgba(2,6,23,0.3)]',
+        'ring-1 ring-inset ring-white/25 overflow-hidden transition-transform duration-150 ease-out will-change-transform',
         dims.box,
         accent,
         className,
       )}
     >
-      {/* Subtle macOS top glass specular sheen */}
+      {/* Crisp curved top specular glaze */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/28 to-transparent"
+        className="pointer-events-none absolute -top-2 inset-x-0 h-[58%] rounded-b-[100%] bg-gradient-to-b from-white/36 via-white/14 to-transparent"
+      />
+      {/* Subtle bottom rim bounce light */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-1 bottom-0 h-[2px] bg-white/25"
       />
       <HugeiconsIcon
         icon={resolved}
         size={dims.glyph}
         strokeWidth={strokeWidth}
-        className="relative z-10 drop-shadow-[0_1px_1.5px_rgba(2,6,23,0.35)]"
+        className="relative z-10 drop-shadow-[0_1.5px_1.5px_rgba(2,6,23,0.36)]"
       />
       {badgeText && (
-        <span className="absolute -bottom-0.5 right-0.5 z-20 rounded bg-slate-950/75 px-1 text-[8px] font-mono font-bold uppercase tracking-tight text-white">
+        <span className="absolute -bottom-0.5 right-0.5 z-20 rounded-[4px] bg-slate-950/85 ring-1 ring-white/25 px-1 text-[8px] font-mono font-bold uppercase tracking-tight text-white">
           {badgeText}
         </span>
       )}

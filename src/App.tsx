@@ -16,6 +16,7 @@ import {
   CodeIcon,
   Compass01Icon,
   CreditCardIcon,
+  Database01Icon,
   Delete02Icon,
   Edit02Icon,
   Folder01Icon,
@@ -62,16 +63,24 @@ import {
   type SystemPowerState,
 } from './components/SystemOverlays';
 import { WindowFrame, type WindowInstance } from './components/WindowFrame';
+import { DesktopAppShell } from './components/WorkspaceModeShells';
+import { ScholarPocketApp } from './components/mobile/ScholarPocketApp';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/src/components/ui/dropdown-menu';
 import { AiChatApp } from './components/apps/AiChatApp';
 import { BrowserApp } from './components/apps/BrowserApp';
 import { CompassApp } from './components/apps/CompassApp';
+import { DatasetStudioApp } from './components/apps/DatasetStudioApp';
 import { FileExplorerApp } from './components/apps/FileExplorerApp';
 import { GoogleMapsApp } from './components/apps/GoogleMapsApp';
 import { GraphingCalcApp } from './components/apps/GraphingCalcApp';
@@ -79,6 +88,7 @@ import { HealthApp } from './components/apps/HealthApp';
 import { Lab2DMotionApp } from './components/apps/Lab2DMotionApp';
 import { Lab3DStudioApp } from './components/apps/Lab3DStudioApp';
 import { NotesVaultApp } from './components/apps/NotesVaultApp';
+import { PastPapersApp } from './components/apps/PastPapersApp';
 import { ScholarAppStoreApp, renderStoreIcon } from './components/apps/ScholarAppStoreApp';
 import { ScholarArcadeApp } from './components/apps/ScholarArcadeApp';
 import { ScholarCodeApp } from './components/apps/ScholarCodeApp';
@@ -87,6 +97,7 @@ import { SettingsApp, type SettingsSection } from './components/apps/SettingsApp
 import { StemShortsYouTubeApp } from './components/apps/StemShortsYouTubeApp';
 import { StemToolsApp } from './components/apps/StemToolsApp';
 import { StudyMaxerApp } from './components/apps/StudyMaxerApp';
+import { TeacherLmsApp } from './components/apps/TeacherLmsApp';
 import { WorkbookMistakesApp } from './components/apps/WorkbookMistakesApp';
 import type { NoteItem } from './data/scholarSeed';
 import {
@@ -106,6 +117,7 @@ import {
 } from './utils/googleDriveSync';
 import { getTailoredHubCopy, type AcademicProfile, type WorkspaceTogglePrefs } from './utils/academicProfile';
 import { formatFirebaseAuthError, isUserEmailVerified } from './utils/authHelpers';
+import { startAnimatedFavicon } from './utils/animatedFavicon';
 import {
   buildPatreonAuthorizeUrl,
   clearStoredLicenseReceipt,
@@ -119,7 +131,6 @@ import {
 import {
   requestPersistentStorage,
   setLocalAiLicenseChecker,
-  unloadLocalModel,
 } from './utils/localLlm';
 import { detectCodeLanguage, type CodeWorkspaceFile } from './utils/scholarCodeLogic';
 import type { SubjectCode } from './utils/scholarLogic';
@@ -131,10 +142,12 @@ import {
   loadLocalState,
   loadPendingSyncKeys,
   normalizeScholarState,
+  resolveExperienceMode,
   saveLocalState,
   savePendingSyncKeys,
   writeAcademicProfileIndexedDb,
   type DesktopShortcut,
+  type ExperienceMode,
   type ScholarState,
   type VfsFile,
   type WallpaperTheme,
@@ -183,8 +196,32 @@ const APP_CATALOG: AppCatalogItem[] = [
     defaultSize: { width: 1160, height: 685 },
   },
   {
+    id: 'ai-datasets',
+    title: 'AI Datasets & Fine-Tune Studio',
+    shortTitle: 'AI Datasets',
+    accent: 'from-violet-500 via-purple-600 to-indigo-700',
+    icon: Database01Icon,
+    defaultSize: { width: 1120, height: 680 },
+  },
+  {
+    id: 'past-papers',
+    title: 'Past Papers Hub · O Level, Matric, VU & Global',
+    shortTitle: 'Past Papers',
+    accent: 'from-emerald-500 via-teal-600 to-cyan-700',
+    icon: Search01Icon,
+    defaultSize: { width: 1120, height: 670 },
+  },
+  {
+    id: 'teacher-lms',
+    title: 'Scholar OS for Teachers · LMS Studio',
+    shortTitle: 'Teacher LMS',
+    accent: 'from-amber-500 via-orange-600 to-rose-600',
+    icon: Mortarboard01Icon,
+    defaultSize: { width: 1140, height: 680 },
+  },
+  {
     id: 'scholar-code',
-    title: 'Scholar Code · Editor & Terminal',
+    title: 'Scholar Code · VS Code Web (Desktop)',
     shortTitle: 'Scholar Code',
     accent: 'from-cyan-500 via-sky-600 to-indigo-700',
     icon: CodeIcon,
@@ -378,13 +415,24 @@ export default function App() {
   const [spotlightOpen, setSpotlightOpen] = useState(false);
   const [controlCenterOpen, setControlCenterOpen] = useState(false);
   const [showWidgets, setShowWidgets] = useState(true);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280,
+  );
+  const [mobileSubAppId, setMobileSubAppId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
-  const [licenseStatus, setLicenseStatus] = useState<'checking' | 'locked' | 'unlocked'>('checking');
-  const [license, setLicense] = useState<VerifiedLicense | null>(null);
+  const [licenseStatus, setLicenseStatus] = useState<'checking' | 'locked' | 'unlocked'>('unlocked');
+  const [license, setLicense] = useState<VerifiedLicense | null>(() => ({
+    deviceId: 'open-access',
+    tier: 'Free Community Edition',
+    method: 'key',
+    keyHint: 'FREE-OPEN-ACCESS',
+    expiresAt: '2099-12-31T23:59:59.000Z',
+    verifiedOffline: true,
+  }));
   const [deviceId, setDeviceId] = useState<string>('');
   const [licenseError, setLicenseError] = useState<string | null>(null);
   const [isVerifyingLicense, setIsVerifyingLicense] = useState(false);
-  const licenseStatusRef = useRef<'checking' | 'locked' | 'unlocked'>('checking');
+  const licenseStatusRef = useRef<'checking' | 'locked' | 'unlocked'>('unlocked');
   licenseStatusRef.current = licenseStatus;
 
   const [showLanding, setShowLanding] = useState<boolean>(() => {
@@ -460,6 +508,15 @@ export default function App() {
     document.documentElement.classList.toggle('dark', state.darkMode);
     soundFx.setMuted(state.soundMuted);
   }, [state.darkMode, state.soundMuted]);
+
+  // Dynamic animated favicon and browser tab title matching theme and offline mode
+  useEffect(() => {
+    return startAnimatedFavicon({
+      darkMode: state.darkMode,
+      offlineOnly: state.offlineOnlyMode,
+      animateTitle: true,
+    });
+  }, [state.darkMode, state.offlineOnlyMode]);
 
   // Hydrate newer offline snapshot / academic profile from IndexedDB on boot
   useEffect(() => {
@@ -560,6 +617,13 @@ export default function App() {
     });
     setActiveWinId(`win-${appId}`);
     setContextMenu(null);
+  }, []);
+
+  // Track viewport width for Auto Experience Mode switching
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, []);
 
   // Clear pending power transition timers on unmount
@@ -765,9 +829,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    setLocalAiLicenseChecker(() => licenseStatusRef.current === 'unlocked');
+    setLocalAiLicenseChecker(() => true);
     return () => {
-      setLocalAiLicenseChecker(() => false);
+      setLocalAiLicenseChecker(() => true);
     };
   }, []);
 
@@ -779,13 +843,7 @@ export default function App() {
       setDeviceId(id);
 
       const callback = consumePatreonOAuthCallback();
-      if (callback) {
-        if (!callback.stateValid || !callback.code) {
-          setLicense(null);
-          setLicenseStatus('locked');
-          setLicenseError(callback.error || 'Patreon OAuth verification failed.');
-          return;
-        }
+      if (callback && callback.stateValid && callback.code) {
         setIsVerifyingLicense(true);
         const res = await verifyPatreonOAuthCode(callback.code, callback.redirectUri, id);
         if (cancelled) return;
@@ -795,10 +853,6 @@ export default function App() {
           setLicenseStatus('unlocked');
           setLicenseError(null);
           setShowLanding(false);
-        } else {
-          setLicense(null);
-          setLicenseStatus('locked');
-          setLicenseError(res.error || 'Patreon membership verification failed.');
         }
         return;
       }
@@ -807,14 +861,9 @@ export default function App() {
       if (cancelled) return;
       if (checked.valid && checked.license) {
         setLicense(checked.license);
-        setLicenseStatus('unlocked');
-        setLicenseError(null);
-      } else {
-        setLicense(null);
-        setLicenseStatus('locked');
-        const silentCodes = new Set(['NO_LICENSE', 'API_NOT_CONFIGURED']);
-        setLicenseError(checked.code && silentCodes.has(checked.code) ? null : checked.error ?? null);
       }
+      setLicenseStatus('unlocked');
+      setLicenseError(null);
     })();
     return () => {
       cancelled = true;
@@ -835,9 +884,7 @@ export default function App() {
           setLicenseError(null);
           setShowLanding(false);
         } else {
-          setLicense(null);
-          setLicenseStatus('locked');
-          setLicenseError(res.error || 'License verification failed.');
+          setLicenseError(res.error || 'Optional supporter key could not be verified.');
         }
       } finally {
         setIsVerifyingLicense(false);
@@ -857,13 +904,19 @@ export default function App() {
   }, []);
 
   const handleClearLicense = useCallback(() => {
-    unloadLocalModel();
     void clearStoredLicenseReceipt();
-    setLicense(null);
-    setLicenseStatus('locked');
+    setLicense({
+      deviceId: deviceId || 'open-access',
+      tier: 'Free Community Edition',
+      method: 'key',
+      keyHint: 'FREE-OPEN-ACCESS',
+      expiresAt: '2099-12-31T23:59:59.000Z',
+      verifiedOffline: true,
+    });
+    setLicenseStatus('unlocked');
     setLicenseError(null);
     setShowLanding(false);
-  }, []);
+  }, [deviceId]);
 
   const handleSaveSsNote = useCallback(
     (req: SsSavedNoteRequest) => {
@@ -1598,6 +1651,21 @@ export default function App() {
   }, [state.studyFocusOnly, state.activeSubjects]);
 
   const activeWindow = windows.find((w) => w.id === activeWinId && !w.minimized);
+  const effectiveMode = resolveExperienceMode(state.experienceMode, viewportWidth);
+  const setExperienceMode = useCallback(
+    (mode: ExperienceMode) => {
+      updateState((prev) => ({ ...prev, experienceMode: mode }));
+      setMobileSubAppId(null);
+      setContextMenu(null);
+    },
+    [updateState],
+  );
+  const focusedAppId = activeWindow?.appId ?? null;
+  const focusedAppTitle = activeWindow
+    ? activeWindow.appId === 'scholar-hub'
+      ? getTailoredHubCopy(state.academicProfile).windowTitle
+      : activeWindow.title
+    : null;
 
   const renderAppBody = (appId: string) => {
     switch (appId) {
@@ -1612,6 +1680,19 @@ export default function App() {
         );
       case 'ai-chat':
         return <AiChatApp state={state} updateState={updateState} onOpenApp={openOrFocusApp} />;
+      case 'ai-datasets':
+        return <DatasetStudioApp />;
+      case 'past-papers':
+        return (
+          <PastPapersApp
+            state={state}
+            updateState={updateState}
+            onOpenInBrowser={openUrlInBrowser}
+            onOpenApp={openOrFocusApp}
+          />
+        );
+      case 'teacher-lms':
+        return <TeacherLmsApp state={state} updateState={updateState} />;
       case 'scholar-code':
         return (
           <ScholarCodeApp
@@ -1623,6 +1704,8 @@ export default function App() {
             onSaveSsNote={handleSaveSsNote}
             onPublishDraftToStore={handlePublishDraftToStore}
             initialOpenPath={codeInitialPath}
+            desktopOnlyBlocked={effectiveMode === 'mobile'}
+            onSwitchMode={(mode) => setExperienceMode(mode)}
           />
         );
       case 'app-store':
@@ -1774,13 +1857,16 @@ export default function App() {
     return (
       <AdminUnlockPage
         deviceId={deviceId}
-        onUnlocked={(unlockedLicense) => {
+        onUnlocked={(unlockedLicense, openAppId) => {
           setLicense(unlockedLicense);
           setLicenseStatus('unlocked');
           setLicenseError(null);
           setIsAdminRoute(false);
           if (typeof window !== 'undefined') {
             window.history.replaceState({}, document.title, '/');
+          }
+          if (openAppId) {
+            openOrFocusApp(openAppId);
           }
           soundFx.playSuccess();
         }}
@@ -1815,15 +1901,79 @@ export default function App() {
       onMouseDown={() => {
         if (contextMenu) setContextMenu(null);
       }}
-      className="relative w-screen h-screen overflow-hidden select-none text-slate-900 dark:text-slate-100"
-      style={{
-        background: WALLPAPER_STYLES[state.wallpaper] || WALLPAPER_STYLES['liquid-blue'],
-      }}
+      className="relative w-full h-[100dvh] overflow-hidden select-none text-slate-900 dark:text-slate-100"
+      style={
+        effectiveMode === 'os'
+          ? { background: WALLPAPER_STYLES[state.wallpaper] || WALLPAPER_STYLES['liquid-blue'] }
+          : undefined
+      }
     >
       {/* Custom GPU-Accelerated Mouse Pointer */}
       <CustomCursor mode={state.cursorStyle} />
 
-      {/* Wallpaper Backdrop (shown for Liquid Blue wallpaper) */}
+      {effectiveMode === 'desktop' ? (
+        <DesktopAppShell
+          state={state}
+          apps={desktopApps}
+          activeAppId={focusedAppId}
+          activeAppTitle={focusedAppTitle}
+          isOnline={isOnline}
+          user={user}
+          emailVerified={emailVerified}
+          controlCenterOpen={controlCenterOpen}
+          onSelectApp={openOrFocusApp}
+          onGoHome={() => setActiveWinId('')}
+          onSetExperienceMode={setExperienceMode}
+          onOpenSpotlight={() => {
+            soundFx.playDockTap();
+            setSpotlightOpen(true);
+          }}
+          onToggleControlCenter={() => {
+            soundFx.playDockTap();
+            setControlCenterOpen((v) => !v);
+          }}
+          onToggleDarkMode={() => {
+            soundFx.playDockTap();
+            updateState((prev) => ({ ...prev, darkMode: !prev.darkMode }));
+          }}
+          onOpenAuthModal={() => openAuthModal()}
+          onOpenLanding={() => {
+            soundFx.playDockTap();
+            setShowLanding(true);
+          }}
+          renderAppBody={renderAppBody}
+        />
+      ) : effectiveMode === 'mobile' ? (
+        <ScholarPocketApp
+          state={state}
+          isOnline={isOnline}
+          user={user}
+          activeSubAppId={mobileSubAppId}
+          activeSubAppTitle={
+            mobileSubAppId
+              ? APP_CATALOG.find((a) => a.id === mobileSubAppId)?.shortTitle ?? mobileSubAppId
+              : null
+          }
+          onOpenSubApp={(appId) => {
+            soundFx.playDockTap();
+            setMobileSubAppId(appId);
+          }}
+          onCloseSubApp={() => setMobileSubAppId(null)}
+          onSetExperienceMode={setExperienceMode}
+          onToggleDarkMode={() => {
+            soundFx.playDockTap();
+            updateState((prev) => ({ ...prev, darkMode: !prev.darkMode }));
+          }}
+          onOpenAuthModal={() => openAuthModal()}
+          onOpenLanding={() => {
+            soundFx.playDockTap();
+            setShowLanding(true);
+          }}
+          renderAppBody={renderAppBody}
+        />
+      ) : (
+        <>
+          {/* Wallpaper Backdrop (shown for Liquid Blue wallpaper) */}
       {state.wallpaper === 'liquid-blue' && (
         <img
           src={liquidWallpaper}
@@ -1855,7 +2005,7 @@ export default function App() {
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setShowLanding(true)}>
                 <HugeiconsIcon icon={CreditCardIcon} size={14} />
-                Patreon &amp; License ($5/mo)
+                Free Access &amp; Tour
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => openSettingsSection('academic-profile')}>
@@ -1870,6 +2020,26 @@ export default function App() {
                 <HugeiconsIcon icon={Settings01Icon} size={14} />
                 System Settings...
               </DropdownMenuItem>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <HugeiconsIcon icon={SlidersHorizontalIcon} size={14} />
+                  Workspace Mode
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup
+                    value={state.experienceMode ?? 'auto'}
+                    onValueChange={(val) => {
+                      soundFx.playDockTap();
+                      setExperienceMode(val as ExperienceMode);
+                    }}
+                  >
+                    <DropdownMenuRadioItem value="auto">Auto (Responsive)</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="os">Full OS Mode</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="desktop">Desktop App Mode</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="mobile">Mobile App Mode</DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
               <DropdownMenuItem onSelect={() => openOrFocusApp('ai-chat')}>
                 <HugeiconsIcon icon={AiBrain01Icon} size={14} />
                 Scholar AI
@@ -1964,9 +2134,9 @@ export default function App() {
               soundFx.playDockTap();
               setShowLanding(true);
             }}
-            className="hidden md:inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium bg-slate-900/5 dark:bg-white/10 hover:bg-slate-900/10 dark:hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden md:inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Patreon
+            Free Tour
           </button>
 
           <PWAInstallButton />
@@ -2188,7 +2358,7 @@ export default function App() {
                     setEditingShortcut(null);
                     setShortcutModalOpen(true);
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-950/45 hover:bg-slate-950/65 text-white border border-white/15 px-2.5 py-1 text-[11px] font-medium backdrop-blur-md transition cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-950/85 hover:bg-slate-950 text-white border border-white/25 px-2.5 py-1 text-[11px] font-medium transition cursor-pointer"
                 >
                   <HugeiconsIcon icon={Add01Icon} size={13} />
                   Add Shortcut
@@ -2451,23 +2621,18 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Quick Control Center */}
-      <ControlCenter
-        open={controlCenterOpen}
-        onClose={() => setControlCenterOpen(false)}
-        state={state}
-        updateState={updateState}
-        showWidgets={showWidgets}
-        onToggleWidgets={() => setShowWidgets((w) => !w)}
-        onCascadeWindows={cascadeWindows}
-        onTileSplit={tileSplitWindows}
-        onOpenApp={openOrFocusApp}
-        onLockScreen={() => setPowerState('locked')}
-        onSleep={() => setPowerState('sleeping')}
-      />
-
-      {/* Offline Status Pill */}
-      <OfflineIndicator />
+      {/* Subtle Desktop Beta Watermark */}
+      <div
+        aria-label="Beta status notice"
+        className="pointer-events-none select-none fixed bottom-20 right-5 z-[1] text-right hidden sm:block"
+      >
+        <p className="text-[11px] font-semibold tracking-wide text-white/70 drop-shadow">
+          Scholar OS · Beta
+        </p>
+        <p className="text-[10px] text-white/55 drop-shadow">
+          Full OS still in active development
+        </p>
+      </div>
 
       {/* Floating Liquid Glass Physics Dock (shadcn + Motion + Hugeicons) */}
       <Dock
@@ -2495,6 +2660,26 @@ export default function App() {
         }
         ariaLabel="Scholar OS Dock"
       />
+        </>
+      )}
+
+      {/* Quick Control Center (available across OS, Desktop & Mobile modes) */}
+      <ControlCenter
+        open={controlCenterOpen}
+        onClose={() => setControlCenterOpen(false)}
+        state={state}
+        updateState={updateState}
+        showWidgets={showWidgets}
+        onToggleWidgets={() => setShowWidgets((w) => !w)}
+        onCascadeWindows={cascadeWindows}
+        onTileSplit={tileSplitWindows}
+        onOpenApp={openOrFocusApp}
+        onLockScreen={() => setPowerState('locked')}
+        onSleep={() => setPowerState('sleeping')}
+      />
+
+      {/* Offline Status Pill */}
+      <OfflineIndicator />
 
       {/* Spotlight Search Overlay */}
       <SpotlightSearch
@@ -2590,7 +2775,7 @@ export default function App() {
         onConfirmPower={handleConfirmPower}
       />
 
-      {/* Patreon & License Info Overlay (when opened from inside an unlocked OS) */}
+      {/* Free Community Tour & Overview Overlay */}
       {showLanding && (
         <div className="fixed inset-0 z-[200] overflow-hidden bg-[#F3ACF0]">
           <LandingPricingView

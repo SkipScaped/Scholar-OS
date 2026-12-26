@@ -94,6 +94,72 @@ export const LOCAL_HF_PRESETS: LocalHfModelPreset[] = [
     webgpuDtype: 'q4f16',
   },
   {
+    id: 'onnx-community/gemma-3-1b-it-ONNX',
+    label: 'Gemma 3 1B Instruct',
+    modality: 'text',
+    architecture: 'causal',
+    task: 'text-generation',
+    sizeLabel: '~730 MB GPU / ~820 MB CPU',
+    summary: 'Google Gemma 3 compact instruction model for sharp tutoring, writing clarity, and structured study notes offline.',
+    wasmDtype: 'q4',
+    webgpuDtype: 'q4f16',
+  },
+  {
+    id: 'onnx-community/Qwen2.5-Coder-1.5B-Instruct',
+    label: 'Qwen2.5 Coder 1.5B',
+    modality: 'text',
+    architecture: 'causal',
+    task: 'text-generation',
+    sizeLabel: '~1.25 GB GPU / ~1.78 GB CPU',
+    summary: 'Dedicated coding & algorithms model for Python, Rust, JavaScript, pseudocode, and debugging offline.',
+    wasmDtype: 'q4',
+    webgpuDtype: 'q4f16',
+  },
+  {
+    id: 'onnx-community/DeepSeek-R1-Distill-Qwen-1.5B-ONNX',
+    label: 'DeepSeek-R1 Distill 1.5B',
+    modality: 'text',
+    architecture: 'causal',
+    task: 'text-generation',
+    sizeLabel: '~1.28 GB GPU / ~1.83 GB CPU',
+    summary: 'Large chain-of-thought reasoning model tuned for step-by-step math proofs, physics derivations, and logic puzzles.',
+    wasmDtype: 'q4',
+    webgpuDtype: 'q4f16',
+  },
+  {
+    id: 'onnx-community/Phi-3.5-mini-instruct-onnx-web',
+    label: 'Phi-3.5 Mini (3.8B)',
+    modality: 'text',
+    architecture: 'causal',
+    task: 'text-generation',
+    sizeLabel: '~2.16 GB (q4f16 WebGPU)',
+    summary: 'Large Microsoft 3.8B reasoning model for university-level essays, STEM proofs, and deep problem solving. Best on 16+ GB RAM.',
+    wasmDtype: 'q4f16',
+    webgpuDtype: 'q4f16',
+  },
+  {
+    id: 'onnx-community/Qwen2.5-Coder-3B-Instruct',
+    label: 'Qwen2.5 Coder 3B (Large)',
+    modality: 'text',
+    architecture: 'causal',
+    task: 'text-generation',
+    sizeLabel: '~2.21 GB GPU / ~2.97 GB CPU',
+    summary: 'Heavyweight 3B coding model for complex software engineering, Rust/C++ architecture, and full project reviews offline.',
+    wasmDtype: 'q4',
+    webgpuDtype: 'q4f16',
+  },
+  {
+    id: 'onnx-community/Llama-3.2-3B-Instruct-ONNX',
+    label: 'Llama 3.2 3B Instruct (Large)',
+    modality: 'text',
+    architecture: 'causal',
+    task: 'text-generation',
+    sizeLabel: '~2.24 GB GPU / ~3.17 GB CPU',
+    summary: 'Flagship 3B offline workstation model for long-form tutoring, humanities essays, and multi-subject synthesis.',
+    wasmDtype: 'q4',
+    webgpuDtype: 'q4f16',
+  },
+  {
     id: 'onnx-community/Florence-2-base-ft',
     label: 'Florence-2 Base (OCR)',
     modality: 'vision',
@@ -104,6 +170,17 @@ export const LOCAL_HF_PRESETS: LocalHfModelPreset[] = [
     wasmDtype: 'q4',
     webgpuDtype: 'fp16',
     visionRecommended: true,
+  },
+  {
+    id: 'onnx-community/Florence-2-large-ft',
+    label: 'Florence-2 Large (OCR)',
+    modality: 'vision',
+    architecture: 'florence2',
+    task: 'image-text-to-text',
+    sizeLabel: '~1.0 GB (High-Accuracy OCR)',
+    summary: 'Larger Microsoft Florence-2 vision model for dense scanned exam papers, fine handwriting, equations, and technical diagrams offline.',
+    wasmDtype: 'q4',
+    webgpuDtype: 'fp16',
   },
   {
     id: 'onnx-community/Florence-2-base',
@@ -128,7 +205,12 @@ const RETIRED_VISION_MODEL_MAP: Record<string, string> = {
 export function migrateVisionModelId(modelId: string): string {
   const trimmed = (modelId || '').trim();
   if (!trimmed) return 'onnx-community/Florence-2-base-ft';
-  return RETIRED_VISION_MODEL_MAP[trimmed.toLowerCase()] ?? trimmed;
+  const mapped = RETIRED_VISION_MODEL_MAP[trimmed.toLowerCase()];
+  if (mapped) return mapped;
+  if (/^onnx-community\/smolvlm/i.test(trimmed)) {
+    return 'onnx-community/Florence-2-base-ft';
+  }
+  return trimmed;
 }
 
 export const LOCAL_TEXT_PRESETS = LOCAL_HF_PRESETS.filter((p) => p.modality === 'text');

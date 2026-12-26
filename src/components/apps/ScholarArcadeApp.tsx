@@ -259,19 +259,47 @@ export const ScholarArcadeApp: React.FC = () => {
     };
   }, [startGame, triggerPulse]);
 
-  // Main fixed-step 2D Canvas loop
+  // Main fixed-step 2D Canvas loop (zero per-frame allocations, cached background, pauses when idle/hidden)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
+
+    const W = 800;
+    const H = 460;
+
+    // Pre-bake static background gradient & grid once onto an offscreen canvas (32 calls -> 1 drawImage!)
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = W;
+    bgCanvas.height = H;
+    const bgCtx = bgCanvas.getContext('2d');
+    if (bgCtx) {
+      const bgGrad = bgCtx.createLinearGradient(0, 0, 0, H);
+      bgGrad.addColorStop(0, '#091124');
+      bgGrad.addColorStop(1, '#111b36');
+      bgCtx.fillStyle = bgGrad;
+      bgCtx.fillRect(0, 0, W, H);
+
+      bgCtx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+      bgCtx.lineWidth = 1;
+      bgCtx.beginPath();
+      for (let gx = 40; gx < W; gx += 40) {
+        bgCtx.moveTo(gx, 0);
+        bgCtx.lineTo(gx, H);
+      }
+      for (let gy = 40; gy < H; gy += 40) {
+        bgCtx.moveTo(0, gy);
+        bgCtx.lineTo(W, gy);
+      }
+      bgCtx.stroke();
+    }
 
     let rafId = 0;
     let lastTime = performance.now();
     let hudSyncTimer = 0;
-
-    const W = 800;
-    const H = 460;
+    let lastHudKey = '';
+    let renderedPausedFrame = false;
 
     const spawnToken = () => {
       const sim = simRef.current;
@@ -299,149 +327,15 @@ export const ScholarArcadeApp: React.FC = () => {
       });
     };
 
-    const step = (now: number) => {
-      const rawDt = (now - lastTime) / 1000;
-      lastTime = now;
-      const dt = Math.min(rawDt, 0.05);
-
-      const sim = simRef.current;
-
-      if (phaseRef.current === 'playing') {
-        if (sim.hitstop > 0) {
-          sim.hitstop = Math.max(0, sim.hitstop - dt);
-        } else {
-          // Player movement
-          const speed = 460;
-          if (sim.keys.left) sim.playerX -= speed * dt;
-          if (sim.keys.right) sim.playerX += speed * dt;
-          if (sim.pointerX !== null) {
-            sim.playerX += (sim.pointerX - sim.playerX) * Math.min(1, dt * 14);
-          }
-          sim.playerX = Math.max(sim.playerW / 2 + 10, Math.min(W - sim.playerW / 2 - 10, sim.playerX));
-
-          if (sim.pulseCooldown > 0) sim.pulseCooldown = Math.max(0, sim.pulseCooldown - dt);
-          if (sim.pulseRingRadius > 0) {
-            sim.pulseRingRadius += 620 * dt;
-            if (sim.pulseRingRadius > 420) sim.pulseRingRadius = 0;
-          }
-          if (sim.trauma > 0) sim.trauma = Math.max(0, sim.trauma - dt * 2.2);
-
-          // Spawning
-          sim.spawnTimer -= dt;
-          if (sim.spawnTimer <= 0) {
-            spawnToken();
-            sim.spawnTimer = Math.max(0.45, 1.15 - sim.wave * 0.08);
-          }
-
-          // Tokens update & collision
-          const paddleY = H - 46;
-          const nextTokens: FallingToken[] = [];
-          for (const t of sim.tokens) {
-            t.y += t.vy * dt;
-            if (t.kind === 'trap') {
-              t.x += Math.sin(now * 0.004 + t.phaseOffset) * 110 * dt;
-            } else if (t.kind === 'seeker') {
-              const dir = Math.sign(sim.playerX - t.x);
-              t.x += dir * 72 * dt;
-            }
-            t.x = Math.max(30, Math.min(W - 30, t.x));
-
-            const hitPaddle =
-              t.y + t.radius >= paddleY - 8 &&
-              t.y - t.radius <= paddleY + 14 &&
-              Math.abs(t.x - sim.playerX) <= sim.playerW / 2 + t.radius * 0.7;
-
-            if (hitPaddle) {
-              if (t.kind === 'target') {
-                soundFx.playSuccess();
-                sim.combo += 1;
-                const gain = 10 * Math.min(5, 1 + Math.floor(sim.combo / 3));
-                sim.score += gain;
-                sim.bestScore = Math.max(sim.bestScore, sim.score);
-                sim.wave = 1 + Math.floor(sim.score / 100);
-                if (sim.score % 80 < 15) {
-                  sim.promptIdx += 1;
-                }
-                spawnBurst(t.x, paddleY - 8, '#10b981', 14);
-                sim.floaters.push({ x: t.x, y: paddleY - 18, text: `+${gain}`, color: '#34d399', life: 0.6 });
-              } else {
-                soundFx.playError();
-                sim.combo = 0;
-                sim.lives -= 1;
-                sim.hitstop = 0.05;
-                sim.trauma = 0.75;
-                spawnBurst(t.x, paddleY - 8, '#f43f5e', 18);
-                sim.floaters.push({ x: t.x, y: paddleY - 18, text: 'TRAP HIT!', color: '#fb7185', life: 0.7 });
-                if (sim.lives <= 0) {
-                  setPhase('gameover');
-                }
-              }
-              continue;
-            }
-
-            if (t.y - t.radius <= H + 20) {
-              nextTokens.push(t);
-            }
-          }
-          sim.tokens = nextTokens;
-        }
-
-        // Particles & floaters
-        for (const p of sim.particles) {
-          if (!p.active) continue;
-          p.x += p.vx * dt;
-          p.y += p.vy * dt;
-          p.life -= dt;
-          if (p.life <= 0) p.active = false;
-        }
-        sim.floaters = sim.floaters
-          .map((f) => ({ ...f, y: f.y - 38 * dt, life: f.life - dt }))
-          .filter((f) => f.life > 0);
-
-        hudSyncTimer += dt;
-        if (hudSyncTimer >= 0.08) {
-          hudSyncTimer = 0;
-          const bank = TARGET_BANK[deckModeRef.current];
-          setHud({
-            score: sim.score,
-            bestScore: sim.bestScore,
-            lives: Math.max(0, sim.lives),
-            combo: sim.combo,
-            wave: sim.wave,
-            pulseCooldown: Number(sim.pulseCooldown.toFixed(1)),
-            prompt: bank[sim.promptIdx % bank.length].prompt,
-          });
-        }
-      }
-
-      // Render frame
+    const drawScene = (sim: typeof simRef.current) => {
       ctx.save();
       const shakeMag = sim.trauma * sim.trauma * 10;
-      if (shakeMag > 0.2) {
+      if (shakeMag > 0.25) {
         ctx.translate((Math.random() - 0.5) * shakeMag, (Math.random() - 0.5) * shakeMag);
       }
 
-      // Background grid
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-      bgGrad.addColorStop(0, '#091124');
-      bgGrad.addColorStop(1, '#111b36');
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, W, H);
-
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
-      ctx.lineWidth = 1;
-      for (let gx = 40; gx < W; gx += 40) {
-        ctx.beginPath();
-        ctx.moveTo(gx, 0);
-        ctx.lineTo(gx, H);
-        ctx.stroke();
-      }
-      for (let gy = 40; gy < H; gy += 40) {
-        ctx.beginPath();
-        ctx.moveTo(0, gy);
-        ctx.lineTo(W, gy);
-        ctx.stroke();
-      }
+      // Single blazing-fast blit of cached gradient + grid
+      ctx.drawImage(bgCanvas, 0, 0);
 
       // Pulse wave
       if (sim.pulseRingRadius > 0) {
@@ -452,24 +346,25 @@ export const ScholarArcadeApp: React.FC = () => {
         ctx.stroke();
       }
 
-      // Falling tokens
+      // Falling tokens (batched font state)
       ctx.font = '600 11px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      for (const t of sim.tokens) {
+      ctx.lineWidth = 2;
+      for (let i = 0; i < sim.tokens.length; i++) {
+        const t = sim.tokens[i];
         ctx.beginPath();
         ctx.roundRect(t.x - 42, t.y - 16, 84, 32, 10);
         if (t.kind === 'target') {
-          ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
           ctx.strokeStyle = '#34d399';
         } else if (t.kind === 'trap') {
-          ctx.fillStyle = 'rgba(245, 158, 11, 0.2)';
+          ctx.fillStyle = 'rgba(245, 158, 11, 0.26)';
           ctx.strokeStyle = '#fbbf24';
         } else {
-          ctx.fillStyle = 'rgba(244, 63, 94, 0.25)';
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.3)';
           ctx.strokeStyle = '#fb7185';
         }
-        ctx.lineWidth = 2;
         ctx.fill();
         ctx.stroke();
 
@@ -484,11 +379,11 @@ export const ScholarArcadeApp: React.FC = () => {
       ctx.fillStyle = '#38bdf8';
       ctx.fill();
       ctx.strokeStyle = '#e0f2fe';
-      ctx.lineWidth = 2;
       ctx.stroke();
 
       // Particles
-      for (const p of sim.particles) {
+      for (let i = 0; i < sim.particles.length; i++) {
+        const p = sim.particles[i];
         if (!p.active) continue;
         ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
         ctx.fillStyle = p.color;
@@ -499,16 +394,152 @@ export const ScholarArcadeApp: React.FC = () => {
       ctx.globalAlpha = 1;
 
       // Floating score text
-      ctx.font = '700 13px "Plus Jakarta Sans", sans-serif';
-      for (const f of sim.floaters) {
-        ctx.globalAlpha = Math.min(1, f.life * 1.5);
-        ctx.fillStyle = f.color;
-        ctx.fillText(f.text, f.x, f.y);
+      if (sim.floaters.length > 0) {
+        ctx.font = '700 13px "Space Grotesk", "Inter", sans-serif';
+        for (let i = 0; i < sim.floaters.length; i++) {
+          const f = sim.floaters[i];
+          ctx.globalAlpha = Math.min(1, f.life * 1.5);
+          ctx.fillStyle = f.color;
+          ctx.fillText(f.text, f.x, f.y);
+        }
+        ctx.globalAlpha = 1;
       }
-      ctx.globalAlpha = 1;
       ctx.restore();
+    };
 
+    const step = (now: number) => {
       rafId = requestAnimationFrame(step);
+      if (document.hidden) {
+        lastTime = now;
+        return;
+      }
+
+      const sim = simRef.current;
+      const isPlaying = phaseRef.current === 'playing';
+
+      // Skip continuous canvas redraws when sitting idle on title, paused, or gameover!
+      if (!isPlaying) {
+        lastTime = now;
+        if (!renderedPausedFrame) {
+          drawScene(sim);
+          renderedPausedFrame = true;
+        }
+        return;
+      }
+      renderedPausedFrame = false;
+
+      const rawDt = (now - lastTime) / 1000;
+      lastTime = now;
+      const dt = Math.min(rawDt, 0.05);
+
+      if (sim.hitstop > 0) {
+        sim.hitstop = Math.max(0, sim.hitstop - dt);
+      } else {
+        const speed = 460;
+        if (sim.keys.left) sim.playerX -= speed * dt;
+        if (sim.keys.right) sim.playerX += speed * dt;
+        if (sim.pointerX !== null) {
+          sim.playerX += (sim.pointerX - sim.playerX) * Math.min(1, dt * 14);
+        }
+        sim.playerX = Math.max(sim.playerW / 2 + 10, Math.min(W - sim.playerW / 2 - 10, sim.playerX));
+
+        if (sim.pulseCooldown > 0) sim.pulseCooldown = Math.max(0, sim.pulseCooldown - dt);
+        if (sim.pulseRingRadius > 0) {
+          sim.pulseRingRadius += 620 * dt;
+          if (sim.pulseRingRadius > 420) sim.pulseRingRadius = 0;
+        }
+        if (sim.trauma > 0) sim.trauma = Math.max(0, sim.trauma - dt * 2.2);
+
+        sim.spawnTimer -= dt;
+        if (sim.spawnTimer <= 0) {
+          spawnToken();
+          sim.spawnTimer = Math.max(0.45, 1.15 - sim.wave * 0.08);
+        }
+
+        // In-place token update & collision (zero heap allocations per frame)
+        const paddleY = H - 46;
+        for (let i = sim.tokens.length - 1; i >= 0; i--) {
+          const t = sim.tokens[i];
+          t.y += t.vy * dt;
+          if (t.kind === 'trap') {
+            t.x += Math.sin(now * 0.004 + t.phaseOffset) * 110 * dt;
+          } else if (t.kind === 'seeker') {
+            t.x += Math.sign(sim.playerX - t.x) * 72 * dt;
+          }
+          t.x = Math.max(30, Math.min(W - 30, t.x));
+
+          const hitPaddle =
+            t.y + t.radius >= paddleY - 8 &&
+            t.y - t.radius <= paddleY + 14 &&
+            Math.abs(t.x - sim.playerX) <= sim.playerW / 2 + t.radius * 0.7;
+
+          if (hitPaddle) {
+            if (t.kind === 'target') {
+              soundFx.playSuccess();
+              sim.combo += 1;
+              const gain = 10 * Math.min(5, 1 + Math.floor(sim.combo / 3));
+              sim.score += gain;
+              sim.bestScore = Math.max(sim.bestScore, sim.score);
+              sim.wave = 1 + Math.floor(sim.score / 100);
+              if (sim.score % 80 < 15) sim.promptIdx += 1;
+              spawnBurst(t.x, paddleY - 8, '#10b981', 12);
+              sim.floaters.push({ x: t.x, y: paddleY - 18, text: `+${gain}`, color: '#34d399', life: 0.6 });
+            } else {
+              soundFx.playError();
+              sim.combo = 0;
+              sim.lives -= 1;
+              sim.hitstop = 0.05;
+              sim.trauma = 0.75;
+              spawnBurst(t.x, paddleY - 8, '#f43f5e', 16);
+              sim.floaters.push({ x: t.x, y: paddleY - 18, text: 'TRAP HIT!', color: '#fb7185', life: 0.7 });
+              if (sim.lives <= 0) setPhase('gameover');
+            }
+            sim.tokens.splice(i, 1);
+          } else if (t.y - t.radius > H + 20) {
+            sim.tokens.splice(i, 1);
+          }
+        }
+      }
+
+      // In-place particle & floater updates
+      for (let i = 0; i < sim.particles.length; i++) {
+        const p = sim.particles[i];
+        if (!p.active) continue;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+        if (p.life <= 0) p.active = false;
+      }
+      for (let i = sim.floaters.length - 1; i >= 0; i--) {
+        const f = sim.floaters[i];
+        f.y -= 38 * dt;
+        f.life -= dt;
+        if (f.life <= 0) sim.floaters.splice(i, 1);
+      }
+
+      // Throttled HUD sync only when values actually change
+      hudSyncTimer += dt;
+      if (hudSyncTimer >= 0.1) {
+        hudSyncTimer = 0;
+        const bank = TARGET_BANK[deckModeRef.current];
+        const cd = Number(sim.pulseCooldown.toFixed(1));
+        const prompt = bank[sim.promptIdx % bank.length].prompt;
+        const key = `${sim.score}|${sim.lives}|${sim.combo}|${sim.wave}|${cd}|${prompt}`;
+        if (key !== lastHudKey) {
+          lastHudKey = key;
+          setHud({
+            score: sim.score,
+            bestScore: sim.bestScore,
+            lives: Math.max(0, sim.lives),
+            combo: sim.combo,
+            wave: sim.wave,
+            pulseCooldown: cd,
+            prompt,
+          });
+        }
+      }
+
+      drawScene(sim);
     };
 
     rafId = requestAnimationFrame(step);

@@ -154,7 +154,11 @@ test('deviceSpecs: computeSafeThreadCount leaves cores free for UI responsivenes
 });
 
 test('deviceSpecs: recommends and resolves matching backend for each tier', () => {
-  assert.equal(ADAPTIVE_AGENT_OPTIONS.length, 6);
+  assert.ok(ADAPTIVE_AGENT_OPTIONS.length >= 11);
+  assert.ok(ADAPTIVE_AGENT_OPTIONS.some((a) => a.id === 'agent-llama-3b'));
+  assert.ok(ADAPTIVE_AGENT_OPTIONS.some((a) => a.id === 'agent-coder-3b'));
+  assert.ok(ADAPTIVE_AGENT_OPTIONS.some((a) => a.id === 'agent-phi-35'));
+  assert.ok(ADAPTIVE_AGENT_OPTIONS.some((a) => a.id === 'agent-vision-large'));
 
   const liteSpecs: DeviceHardwareSpecs = {
     ramGb: 4,

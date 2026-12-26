@@ -12,6 +12,7 @@ import {
   GraduationCap,
   HardDrive,
   Info,
+  Layout,
   Lock,
   MessageSquare,
   Monitor,
@@ -20,6 +21,7 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Square,
   Trash2,
@@ -57,6 +59,7 @@ import {
   isValidModelSlug,
   LOCAL_TEXT_PRESETS,
   LOCAL_VISION_PRESETS,
+  migrateVisionModelId,
   queryPyTorchServer,
   runUnifiedText,
   subscribeLocalModel,
@@ -76,6 +79,7 @@ import {
   type AiEngineMode,
   type AnimationPreset,
   type AutoLockMinutes,
+  type ExperienceMode,
   type ScholarState,
   type WallpaperTheme,
 } from '../../utils/storage';
@@ -274,7 +278,11 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
     soundFx.playDockTap();
     setTestError(null);
     setCacheNotice(null);
-    const targetId = overrideModelId || state.localHfModelId;
+    const rawTargetId = overrideModelId || state.localHfModelId;
+    const targetId = migrateVisionModelId(rawTargetId);
+    if (targetId !== rawTargetId.trim() && rawTargetId.trim() === state.localVisionModelId.trim()) {
+      updateState((prev) => ({ ...prev, localVisionModelId: targetId }));
+    }
     try {
       await initLocalModel(targetId, 'auto', state.localHfDevice, state.offlineOnlyMode);
       soundFx.playSuccess();
@@ -748,6 +756,73 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                 />
               </CardContent>
             </Card>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold">Workspace Experience Mode</p>
+                <span className="text-[11px] text-muted-foreground">
+                  Switch anytime from the Scholar OS menu
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {(
+                  [
+                    {
+                      id: 'auto' as ExperienceMode,
+                      label: 'Auto (Recommended)',
+                      desc: 'Mobile App on phones, Full OS on larger screens.',
+                      icon: Sparkles,
+                    },
+                    {
+                      id: 'os' as ExperienceMode,
+                      label: 'Full OS Mode',
+                      desc: 'Floating windows, wallpaper, widgets, and dock.',
+                      icon: Monitor,
+                    },
+                    {
+                      id: 'desktop' as ExperienceMode,
+                      label: 'Desktop App Mode',
+                      desc: 'Clean single-window workspace with a slim app rail.',
+                      icon: Layout,
+                    },
+                    {
+                      id: 'mobile' as ExperienceMode,
+                      label: 'Mobile App Mode',
+                      desc: 'Full-screen touch shell with bottom tab bar.',
+                      icon: Smartphone,
+                    },
+                  ] as const
+                ).map((mode) => {
+                  const Icon = mode.icon;
+                  const active = (state.experienceMode ?? 'auto') === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => {
+                        soundFx.playDockTap();
+                        updateState((prev) => ({ ...prev, experienceMode: mode.id }));
+                      }}
+                      className={cn(
+                        'rounded-xl border p-3 text-left transition-all duration-150 cursor-pointer space-y-1.5',
+                        active
+                          ? 'border-primary ring-2 ring-primary/30 bg-primary/10'
+                          : 'border-border bg-card/70 hover:bg-card',
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <Icon className={cn('w-4 h-4', active ? 'text-primary' : 'text-muted-foreground')} />
+                        {active && (
+                          <span className="text-[10px] font-semibold text-primary">Active</span>
+                        )}
+                      </div>
+                      <p className="text-xs font-semibold leading-tight">{mode.label}</p>
+                      <p className="text-[11px] text-muted-foreground leading-snug">{mode.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className="space-y-2">
               <p className="text-xs font-semibold">Desktop Wallpaper</p>
