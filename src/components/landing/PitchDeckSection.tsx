@@ -42,10 +42,12 @@ import {
   FOUNDER_WHATSAPP_URL,
   PITCH_SLIDES,
   PITCH_TOTAL_DURATION_MS,
+  REAL_OS_SCREENSHOTS,
   RUST_OS_ROADMAP_PHASES,
   USE_OF_FUNDS,
   type EquityTier,
   type PitchSlide,
+  type PitchSlideScreenshot,
 } from './pitchDeckData';
 
 const AUDIO_OWNER = 'pitch-deck';
@@ -738,6 +740,7 @@ export function PitchDeckSection() {
   const [slideIdx, setSlideIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [lightboxShot, setLightboxShot] = useState<PitchSlideScreenshot | null>(null);
   const [beatOn, setBeatOn] = useState(false);
   const [beatStyle, setBeatStyle] = useState<BeatStyleId>('ambient-pulse');
   const [voiceOn, setVoiceOn] = useState(false);
@@ -1321,30 +1324,72 @@ export function PitchDeckSection() {
                   transition={{ duration: motionOn ? 0.24 : 0, ease: [0.22, 1, 0.36, 1] }}
                   className="w-full"
                 >
-                  <SlideRightPanel
-                    slide={slide}
-                    activeStudents={activeStudents}
-                    setActiveStudents={setActiveStudents}
-                    grossMarginPct={grossMarginPct}
-                    setGrossMarginPct={setGrossMarginPct}
-                    schoolContracts={schoolContracts}
-                    setSchoolContracts={setSchoolContracts}
-                    activePhaseIdx={activePhaseIdx}
-                    setActivePhaseIdx={setActivePhaseIdx}
-                    raiseAmountUsd={raiseAmountUsd}
-                    setRaiseAmountUsd={setRaiseAmountUsd}
-                    preMoneyValuationUsd={preMoneyValuationUsd}
-                    setPreMoneyValuationUsd={setPreMoneyValuationUsd}
-                    optionPoolPct={optionPoolPct}
-                    setOptionPoolPct={setOptionPoolPct}
-                    exitMultiple={exitMultiple}
-                    setExitMultiple={setExitMultiple}
-                    equityInstrument={equityInstrument}
-                    setEquityInstrument={setEquityInstrument}
-                    activeTierId={activeTierId}
-                    setActiveTierId={setActiveTierId}
-                    beatOn={beatOn}
-                  />
+                  <div className="space-y-3">
+                    {slide.screenshot && (
+                      <button
+                        type="button"
+                        onClick={() => setLightboxShot(slide.screenshot!)}
+                        className="group relative block w-full overflow-hidden rounded-xl border border-current/25 bg-[#050810] text-left shadow-xl transition-transform hover:scale-[1.01] cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#0B1120] border-b border-white/10">
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full bg-[#FF5F57]" />
+                            <span className="w-2 h-2 rounded-full bg-[#FEBC2E]" />
+                            <span className="w-2 h-2 rounded-full bg-[#28C840]" />
+                            <span className="ml-2 font-mono-tech text-[10px] text-white/75 truncate">
+                              LIVE CAPTURE · {slide.screenshot.label}
+                            </span>
+                          </div>
+                          <span className="font-mono-tech text-[10px] text-white/60 group-hover:text-white shrink-0">
+                            Zoom ⤢
+                          </span>
+                        </div>
+                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#050810]">
+                          <img
+                            src={slide.screenshot.src}
+                            alt={slide.screenshot.caption}
+                            className="h-full w-full object-cover object-top"
+                            loading="lazy"
+                          />
+                          {slide.secondaryScreenshot && (
+                            <div className="absolute right-3 bottom-3 w-[22%] min-w-[74px] max-w-[116px] overflow-hidden rounded-xl border-2 border-white/80 bg-[#050810] shadow-2xl">
+                              <img
+                                src={slide.secondaryScreenshot.src}
+                                alt={slide.secondaryScreenshot.label}
+                                className="w-full h-auto block"
+                                loading="lazy"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    )}
+
+                    <SlideRightPanel
+                      slide={slide}
+                      activeStudents={activeStudents}
+                      setActiveStudents={setActiveStudents}
+                      grossMarginPct={grossMarginPct}
+                      setGrossMarginPct={setGrossMarginPct}
+                      schoolContracts={schoolContracts}
+                      setSchoolContracts={setSchoolContracts}
+                      activePhaseIdx={activePhaseIdx}
+                      setActivePhaseIdx={setActivePhaseIdx}
+                      raiseAmountUsd={raiseAmountUsd}
+                      setRaiseAmountUsd={setRaiseAmountUsd}
+                      preMoneyValuationUsd={preMoneyValuationUsd}
+                      setPreMoneyValuationUsd={setPreMoneyValuationUsd}
+                      optionPoolPct={optionPoolPct}
+                      setOptionPoolPct={setOptionPoolPct}
+                      exitMultiple={exitMultiple}
+                      setExitMultiple={setExitMultiple}
+                      equityInstrument={equityInstrument}
+                      setEquityInstrument={setEquityInstrument}
+                      activeTierId={activeTierId}
+                      setActiveTierId={setActiveTierId}
+                      beatOn={beatOn}
+                    />
+                  </div>
                 </motion.div>
               </AnimatePresence>
             </div>
@@ -1545,7 +1590,99 @@ export function PitchDeckSection() {
             )}
           </div>
         </div>
+
+        {/* Real Screenshots Captured Directly From the Live Scholar OS */}
+        <div className="mt-8 border-2 border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)]">
+            <div>
+              <p className="font-mono-tech text-[10px] tracking-[0.14em] text-[var(--sodium)] uppercase">
+                Proof · Zero Mockups
+              </p>
+              <h4 className="text-sm sm:text-base font-semibold">
+                Real screenshots captured straight from the running Scholar OS
+              </h4>
+            </div>
+            <span className="font-mono-tech text-[11px] opacity-80">
+              {REAL_OS_SCREENSHOTS.length} live captures · click to inspect
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-0 divide-y sm:divide-y-0 sm:gap-px bg-[var(--ink)]">
+            {REAL_OS_SCREENSHOTS.map((shot) => (
+              <button
+                key={shot.src}
+                type="button"
+                onClick={() => setLightboxShot(shot)}
+                className="group bg-[var(--paper)] p-3 text-left flex flex-col gap-2 hover:bg-[var(--sodium)]/25 transition-colors cursor-pointer"
+              >
+                <div className="relative w-full aspect-[16/10] overflow-hidden border border-[var(--ink)]/30 bg-[#050810]">
+                  <img
+                    src={shot.src}
+                    alt={shot.label}
+                    className={`w-full h-full transition-transform duration-300 group-hover:scale-[1.03] ${
+                      shot.kind === 'mobile' ? 'object-contain bg-[#090F1D]' : 'object-cover object-top'
+                    }`}
+                    loading="lazy"
+                  />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold flex items-center justify-between gap-1">
+                    <span>{shot.label}</span>
+                    <span className="font-mono-tech text-[10px] opacity-55">
+                      {shot.kind === 'mobile' ? 'PWA' : 'OS'}
+                    </span>
+                  </p>
+                  <p className="text-[11px] leading-snug text-[var(--ink)]/70 mt-0.5 line-clamp-2">
+                    {shot.caption}
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
+
+      {/* Fullscreen Lightbox for Real OS Screenshots */}
+      {lightboxShot && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxShot.label}
+          onClick={() => setLightboxShot(null)}
+          className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-8"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-5xl border-2 border-white/25 bg-[#070B12] text-white overflow-hidden shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/15">
+              <div className="min-w-0">
+                <p className="font-mono-tech text-[10px] text-[var(--sodium)] uppercase">
+                  Live Scholar OS Capture · {lightboxShot.kind === 'mobile' ? 'Mobile PWA' : 'Desktop OS'}
+                </p>
+                <p className="text-sm font-semibold truncate">{lightboxShot.label}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLightboxShot(null)}
+                aria-label="Close screenshot preview"
+                className="p-1.5 border border-white/30 hover:bg-white/10 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-[#050810] flex items-center justify-center max-h-[74vh] overflow-auto">
+              <img
+                src={lightboxShot.src}
+                alt={lightboxShot.caption}
+                className={lightboxShot.kind === 'mobile' ? 'max-h-[72vh] w-auto' : 'w-full h-auto'}
+              />
+            </div>
+            <div className="px-4 py-2.5 border-t border-white/15 text-xs text-white/75">
+              {lightboxShot.caption}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

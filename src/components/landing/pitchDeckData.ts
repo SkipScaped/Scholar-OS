@@ -31,6 +31,13 @@ export interface EquityTier {
   rights: readonly string[];
 }
 
+export interface PitchSlideScreenshot {
+  src: string;
+  label: string;
+  caption: string;
+  kind?: 'desktop' | 'mobile';
+}
+
 export interface PitchSlide {
   id:
     | 'vision'
@@ -56,7 +63,60 @@ export interface PitchSlide {
   durationMs: number;
   bullets?: readonly string[];
   metrics?: readonly PitchSlideMetric[];
+  screenshot?: PitchSlideScreenshot;
+  secondaryScreenshot?: PitchSlideScreenshot;
 }
+
+export const REAL_OS_SCREENSHOTS: readonly PitchSlideScreenshot[] = [
+  {
+    src: '/assets/screenshots/os-desktop.png',
+    label: 'Scholar OS Desktop',
+    caption: 'Live desktop shell with Scholar Hub, widgets, and crisp readable liquid glass.',
+    kind: 'desktop',
+  },
+  {
+    src: '/assets/screenshots/os-scholar-ai.png',
+    label: 'Offline ML / AI Studio',
+    caption: 'Real Offline-Only Mode with Qwen2.5 0.5B, Florence-2 OCR, and WebGPU/CPU selector.',
+    kind: 'desktop',
+  },
+  {
+    src: '/assets/screenshots/os-ai-datasets.png',
+    label: 'AI Datasets & Fine-Tune',
+    caption: '47 curated exam pairs across 9 boards ready to export as ChatML, Alpaca, or ShareGPT.',
+    kind: 'desktop',
+  },
+  {
+    src: '/assets/screenshots/os-teacher-lms.png',
+    label: 'Teacher LMS Studio',
+    caption: 'Class dashboard with grades, moderation queue, announcements, and XP leaderboard.',
+    kind: 'desktop',
+  },
+  {
+    src: '/assets/screenshots/os-teacher-chat.png',
+    label: 'Moderated Class Chat',
+    caption: 'Real teacher-monitored study chat with auto-filter, blocked words, and mute controls.',
+    kind: 'desktop',
+  },
+  {
+    src: '/assets/screenshots/os-books-market.png',
+    label: 'Zero-Fee Book Swap',
+    caption: 'Student marketplace for textbooks, past papers, calculators & notes with approval queue.',
+    kind: 'desktop',
+  },
+  {
+    src: '/assets/screenshots/os-3d-lab.png',
+    label: '3D Science Lab',
+    caption: 'Live Three.js PBR titration rig with studio lighting, camera presets & Fast/Ultra toggle.',
+    kind: 'desktop',
+  },
+  {
+    src: '/assets/screenshots/os-mobile-pocket.png',
+    label: 'Scholar Pocket PWA',
+    caption: 'Dedicated 5-tab mobile app built for phones with instant past papers & AI drills.',
+    kind: 'mobile',
+  },
+];
 
 export const FOUNDER_NAME = 'Muhammad Aaliyan Adnan';
 export const FOUNDER_WHATSAPP_DISPLAY = '0370 537 5016 (+92 370 537 5016)';
@@ -85,6 +145,7 @@ export const PITCH_SLIDES: readonly PitchSlide[] = [
       { label: 'Exam Datasets', value: '9 Boards', note: 'QLoRA Kaggle fine-tuning' },
       { label: 'Cost to Student', value: '$0 Free', note: 'Zero ads · zero paywall' },
     ],
+    screenshot: REAL_OS_SCREENSHOTS[0],
   },
   {
     id: 'problem',
@@ -107,6 +168,7 @@ export const PITCH_SLIDES: readonly PitchSlide[] = [
       'Generic chatbots guess answers instead of teaching official board marking schemes.',
       'Ads and group-chat noise break focus when students only have two hours to revise.',
     ],
+    screenshot: REAL_OS_SCREENSHOTS[1],
   },
   {
     id: 'product',
@@ -129,6 +191,7 @@ export const PITCH_SLIDES: readonly PitchSlide[] = [
       'Step 3 · Local ML Tutor: Qwen2.5 answers via WebGPU (q4f16) or WASM CPU workers.',
       'Step 4 · Community Loop: Teacher-moderated class chat & zero-fee book swap.',
     ],
+    screenshot: REAL_OS_SCREENSHOTS[1],
   },
   {
     id: 'market',
@@ -151,6 +214,7 @@ export const PITCH_SLIDES: readonly PitchSlide[] = [
       { label: 'Fine-Tuning', value: 'QLoRA 4-bit', note: '6 Unsloth base models' },
       { label: 'Dataset Export', value: '3 Formats', note: 'ChatML · Alpaca · ShareGPT' },
     ],
+    screenshot: REAL_OS_SCREENSHOTS[2],
   },
   {
     id: 'profit',
@@ -167,6 +231,7 @@ export const PITCH_SLIDES: readonly PitchSlide[] = [
     accent: TOKENS.mint,
     accentText: '#5BE7B2',
     durationMs: 12000,
+    screenshot: REAL_OS_SCREENSHOTS[1],
   },
   {
     id: 'moat',
@@ -189,6 +254,8 @@ export const PITCH_SLIDES: readonly PitchSlide[] = [
       'True mobile companion: dedicated 5-tab Scholar Pocket PWA under 768px.',
       'Zero ads, high-contrast readable glass & calm distraction-free typography.',
     ],
+    screenshot: REAL_OS_SCREENSHOTS[4],
+    secondaryScreenshot: REAL_OS_SCREENSHOTS[7],
   },
   {
     id: 'rust-os',
@@ -205,6 +272,7 @@ export const PITCH_SLIDES: readonly PitchSlide[] = [
     accent: TOKENS.rustBright,
     accentText: '#FF9870',
     durationMs: 12500,
+    screenshot: REAL_OS_SCREENSHOTS[6],
   },
   {
     id: 'funds',
@@ -221,6 +289,7 @@ export const PITCH_SLIDES: readonly PitchSlide[] = [
     accent: '#F5B546',
     accentText: '#FFD17A',
     durationMs: 11500,
+    screenshot: REAL_OS_SCREENSHOTS[2],
   },
   {
     id: 'equity',
@@ -237,6 +306,7 @@ export const PITCH_SLIDES: readonly PitchSlide[] = [
     accent: '#5BE7B2',
     accentText: '#5BE7B2',
     durationMs: 13000,
+    screenshot: REAL_OS_SCREENSHOTS[3],
   },
   {
     id: 'ask',
@@ -253,6 +323,8 @@ export const PITCH_SLIDES: readonly PitchSlide[] = [
     accent: TOKENS.sodium,
     accentText: TOKENS.sodium,
     durationMs: 12000,
+    screenshot: REAL_OS_SCREENSHOTS[5],
+    secondaryScreenshot: REAL_OS_SCREENSHOTS[7],
   },
 ];
 

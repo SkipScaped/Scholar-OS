@@ -591,7 +591,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         ADMIN-ONLY PITCH VIDEO · FULL HD 1080P @ 30FPS
                       </p>
                       <h2 className="text-base sm:text-lg font-semibold mt-0.5">
-                        Scholar OS — Offline ML/AI Hackathon Pitch (3:18 · 9.9 MB · Neural Voiceover)
+                        Scholar OS — Offline ML/AI Hackathon Pitch (3:18 · 10.8 MB · Real OS Captures)
                       </h2>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">

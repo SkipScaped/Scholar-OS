@@ -175,214 +175,121 @@ function renderSlidePng(slide: PitchSlide, idx: number, outPath: string): void {
     }
   }
 
-  // Right Frosted Card
+  // Right Panel: Sleek Frosted Frame with REAL Live Scholar OS Screenshot + Key Metrics Strip
   args.push(
     '-fill', cardFill,
     '-stroke', cardStroke,
     '-strokewidth', '2',
-    '-draw', `roundrectangle ${rx},${ry} ${rx + rw},${ry + rh} 26,26`,
+    '-draw', `roundrectangle ${rx},${ry} ${rx + rw},${ry + rh} 24,24`,
     '-stroke', 'none',
     '-fill', slide.accent,
     '-draw', `roundrectangle ${rx + 42},${ry} ${rx + rw - 42},${ry + 6} 3,3`,
   );
 
-  const ix = rx + 46;
-  const iw = rw - 92;
+  const shotPath = slide.screenshot
+    ? path.resolve(process.cwd(), 'public', slide.screenshot.src.replace(/^\/+/, ''))
+    : null;
+  const secondaryPath = slide.secondaryScreenshot
+    ? path.resolve(process.cwd(), 'public', slide.secondaryScreenshot.src.replace(/^\/+/, ''))
+    : null;
+  const hasShot = Boolean(shotPath && fs.existsSync(shotPath));
 
-  if (slide.id === 'profit') {
+  const winX = rx + 26;
+  const winY = ry + 26;
+  const winW = rw - 52;
+  const winH = 498;
+  const chromeH = 38;
+  const imgW = winW;
+  const imgH = winH - chromeH;
+
+  if (hasShot && slide.screenshot) {
+    // Window frame chrome
     args.push(
-      '-font', FONT_MONO, '-pointsize', '17', '-fill', slide.accentText,
-      '-annotate', `+${ix}+${ry + 42}`, 'HYBRID ML ROUTING · MARGIN & EQUITY',
-    );
-    const items = [
-      { l: 'Local WebGPU / WASM Inference', v: '$0 / query', pct: 0.96, c: '#5BE7B2' },
-      { l: 'OCR & Vision (Florence-2 Local)', v: '100% On-Device', pct: 0.92, c: slide.accentText },
-      { l: 'Server Proxy (Complex Reasoning)', v: 'API-Key Safe', pct: 0.72, c: '#7FB4FF' },
-      { l: 'Student Access Price Forever', v: '$0 FREE', pct: 1.0, c: '#F3ACF0' },
-    ];
-    items.forEach((it, i) => {
-      const yy = ry + 114 + i * 130;
-      args.push(
-        '-font', FONT_BOLD, '-pointsize', '22', '-fill', '#FFFFFF',
-        '-annotate', `+${ix}+${yy + 8}`, it.l,
-        '-font', FONT_MONO, '-pointsize', '30', '-fill', it.c,
-        '-gravity', 'NorthEast',
-        '-annotate', `+${W - (ix + iw)}+${yy + 2}`, it.v,
-        '-gravity', 'NorthWest',
-        '-fill', 'rgba(255,255,255,0.12)',
-        '-draw', `rectangle ${ix},${yy + 54} ${ix + iw},${yy + 76}`,
-        '-fill', it.c,
-        '-draw', `rectangle ${ix},${yy + 54} ${ix + Math.max(24, Math.round(iw * it.pct))},${yy + 76}`,
-      );
-    });
-  } else if (slide.id === 'rust-os') {
-    args.push(
-      '-font', FONT_MONO, '-pointsize', '17', '-fill', slide.accentText,
-      '-annotate', `+${ix}+${ry + 42}`, '18-MONTH EXECUTION & MILESTONES',
-    );
-    RUST_OS_ROADMAP_PHASES.forEach((p, i) => {
-      const py = ry + 88 + i * 142;
-      args.push(
-        '-fill', i === 0 ? 'rgba(255,152,112,0.14)' : itemBg,
-        '-stroke', i === 0 ? slide.accent : cardStroke,
-        '-strokewidth', i === 0 ? '2' : '1.5',
-        '-draw', `roundrectangle ${ix},${py} ${ix + iw},${py + 124} 18,18`,
-        '-stroke', 'none',
-        '-font', FONT_MONO, '-pointsize', '15', '-fill', slide.accentText,
-        '-annotate', `+${ix + 24}+${py + 18}`, `${p.step}  ·  ${p.timeline}`,
-        '-font', FONT_BOLD, '-pointsize', '25', '-fill', '#FFFFFF',
-        '-annotate', `+${ix + 24}+${py + 44}`, escapeDrawText(p.title),
-        '-font', FONT_MONO_REG, '-pointsize', '15', '-fill', mutedInk,
-        '-annotate', `+${ix + 24}+${py + 84}`, escapeDrawText(p.outcome),
-      );
-    });
-  } else if (slide.id === 'funds') {
-    args.push(
-      '-font', FONT_MONO, '-pointsize', '17', '-fill', slide.accentText,
-      '-annotate', `+${ix}+${ry + 42}`, 'CAPITAL ALLOCATION · 12-MONTH RUNWAY',
-    );
-    USE_OF_FUNDS.forEach((item, i) => {
-      const yy = ry + 104 + i * 138;
-      const bw = Math.round(iw * Math.min(1, item.pct / 42));
-      args.push(
-        '-font', FONT_BOLD, '-pointsize', '24', '-fill', '#FFFFFF',
-        '-annotate', `+${ix}+${yy + 6}`, escapeDrawText(item.label),
-        '-font', FONT_MONO, '-pointsize', '34', '-fill', item.color,
-        '-gravity', 'NorthEast',
-        '-annotate', `+${W - (ix + iw)}+${yy - 2}`, `${item.pct}%`,
-        '-gravity', 'NorthWest',
-        '-fill', 'rgba(255,255,255,0.12)',
-        '-draw', `roundrectangle ${ix},${yy + 48} ${ix + iw},${yy + 72} 12,12`,
-        '-fill', item.color,
-        '-draw', `roundrectangle ${ix},${yy + 48} ${ix + bw},${yy + 72} 12,12`,
-        '-font', FONT_REG, '-pointsize', '15', '-fill', mutedInk,
-        '-annotate', `+${ix}+${yy + 86}`, escapeDrawText(item.detail),
-      );
-    });
-  } else if (slide.id === 'equity') {
-    args.push(
-      '-font', FONT_MONO, '-pointsize', '17', '-fill', slide.accentText,
-      '-annotate', `+${ix}+${ry + 42}`, 'CLEAN FULL-STACK & ML ARCHITECTURE',
-    );
-    const kpis = [
-      { l: 'UI + Offline Core', v: 'React 19 + TS', c: '#5BE7B2' },
-      { l: 'Server & Security', v: 'Express Proxy', c: '#FFFFFF' },
-      { l: 'In-Browser ML/AI', v: 'ONNX WebGPU', c: '#F3ACF0' },
-      { l: 'Persistence + 3D', v: 'IDB + Three.js', c: '#7FB4FF' },
-    ];
-    kpis.forEach((k, i) => {
-      const col = i % 2;
-      const row = Math.floor(i / 2);
-      const kx = ix + col * 362;
-      const ky = ry + 140 + row * 214;
-      args.push(
-        '-fill', itemBg,
-        '-stroke', cardStroke, '-strokewidth', '1.5',
-        '-draw', `rectangle ${kx},${ky} ${kx + 340},${ky + 178}`,
-        '-stroke', 'none',
-        '-font', FONT_MONO, '-pointsize', '18', '-fill', mutedInk,
-        '-annotate', `+${kx + 24}+${ky + 32}`, k.l,
-        '-font', FONT_MONO, '-pointsize', '34', '-fill', k.c,
-        '-annotate', `+${kx + 24}+${ky + 88}`, k.v,
-      );
-    });
-  } else if (slide.metrics && slide.metrics.length > 0) {
-    args.push(
-      '-font', FONT_MONO, '-pointsize', '17', '-fill', slide.accentText,
-      '-annotate', `+${ix}+${ry + 42}`, 'KEY HIGHLIGHTS',
-    );
-    slide.metrics.forEach((m, i) => {
-      const col = i % 2;
-      const row = Math.floor(i / 2);
-      const mx = ix + col * 362;
-      const my = ry + 96 + row * 270;
-      args.push(
-        '-fill', itemBg,
-        '-stroke', cardStroke, '-strokewidth', '1.5',
-        '-draw', `roundrectangle ${mx},${my} ${mx + 340},${my + 240} 20,20`,
-        '-stroke', 'none',
-        '-font', FONT_MONO, '-pointsize', '46', '-fill', slide.accentText,
-        '-annotate', `+${mx + 26}+${my + 44}`, escapeDrawText(m.value),
-        '-font', FONT_BOLD, '-pointsize', '24', '-fill', slide.ink,
-        '-annotate', `+${mx + 26}+${my + 132}`, escapeDrawText(m.label),
-      );
-      if (m.note) {
-        args.push(
-          '-font', FONT_REG, '-pointsize', '19', '-fill', mutedInk,
-          '-annotate', `+${mx + 26}+${my + 174}`, escapeDrawText(m.note),
-        );
-      }
-    });
-  } else if (slide.id === 'ask') {
-    args.push(
-      '-font', FONT_MONO, '-pointsize', '18', '-fill', slide.accent,
-      '-annotate', `+${ix}+${ry + 44}`, 'HACKATHON SHOWCASE & SCHOOL PILOTS',
-      '-font', FONT_BOLD, '-pointsize', '52', '-fill', '#FFFFFF',
-      '-annotate', `+${ix}+${ry + 88}`, 'SCHOLAR OS',
-      '-fill', itemBg,
-      '-stroke', slide.accent, '-strokewidth', '2',
-      '-draw', `rectangle ${ix},${ry + 186} ${ix + iw},${ry + 394}`,
+      '-fill', '#0B1120',
+      '-stroke', 'rgba(255,255,255,0.22)',
+      '-strokewidth', '1.5',
+      '-draw', `roundrectangle ${winX},${winY} ${winX + winW},${winY + winH} 14,14`,
       '-stroke', 'none',
-      '-font', FONT_MONO, '-pointsize', '16', '-fill', mutedInk,
-      '-annotate', `+${ix + 30}+${ry + 216}`, 'FOUNDER & ARCHITECT',
-      '-font', FONT_BOLD, '-pointsize', '34', '-fill', '#FFFFFF',
-      '-annotate', `+${ix + 30}+${ry + 258}`, FOUNDER_NAME,
-      '-font', FONT_MONO, '-pointsize', '25', '-fill', slide.accent,
-      '-annotate', `+${ix + 30}+${ry + 320}`, `WhatsApp · ${FOUNDER_WHATSAPP_DISPLAY}`,
-      '-font', FONT_REG, '-pointsize', '22', '-fill', mutedInk,
-      '-annotate', `+${ix}+${ry + 438}`, 'Built by students, for students & teachers.',
-      '-annotate', `+${ix}+${ry + 474}`, '100% free Web OS + Scholar Pocket mobile PWA',
-      '-annotate', `+${ix}+${ry + 510}`, 'with AI datasets, 3D labs & Teacher LMS.',
-      '-fill', slide.accent,
-      '-draw', `rectangle ${ix},${ry + 580} ${ix + 360},${ry + 634}`,
-      '-font', FONT_BOLD, '-pointsize', '20', '-fill', '#0A0D12',
-      '-annotate', `+${ix + 48}+${ry + 595}`, 'Live Free MVP Ready Today',
+      '-fill', '#FF5F57', '-draw', `circle ${winX + 20},${winY + 19} ${winX + 25},${winY + 19}`,
+      '-fill', '#FEBC2E', '-draw', `circle ${winX + 38},${winY + 19} ${winX + 43},${winY + 19}`,
+      '-fill', '#28C840', '-draw', `circle ${winX + 56},${winY + 19} ${winX + 61},${winY + 19}`,
+      '-font', FONT_MONO, '-pointsize', '14', '-fill', 'rgba(255,255,255,0.82)',
+      '-annotate', `+${winX + 76}+${winY + 11}`,
+      escapeDrawText(`LIVE SCHOLAR OS  ·  ${slide.screenshot.label.toUpperCase()}`),
+      '-stroke', 'rgba(255,255,255,0.12)', '-strokewidth', '1',
+      '-draw', `line ${winX},${winY + chromeH} ${winX + winW},${winY + chromeH}`,
+      '-stroke', 'none',
     );
-  } else {
-    const rows =
-      slide.id === 'problem'
+
+    // Compact live highlights bar beneath the screenshot
+    const stripY = winY + winH + 18;
+    const stripTitleY = stripY + 6;
+    const boxY = stripY + 36;
+    const boxH = 104;
+
+    const captionLines = wrapLines(slide.screenshot.caption, 94, 1);
+    args.push(
+      '-font', FONT_MONO, '-pointsize', '12', '-fill', slide.accentText,
+      '-annotate', `+${winX}+${stripTitleY + 2}`,
+      escapeDrawText(captionLines[0] ?? slide.screenshot.label),
+    );
+
+    const stripItems =
+      slide.metrics && slide.metrics.length > 0
+        ? slide.metrics.slice(0, 4).map((m) => ({ v: m.value, l: m.label }))
+        : slide.id === 'profit'
         ? [
-            { num: '01', title: '11 PM Wi-Fi Drops', note: 'Cloud-only apps freeze the night before exams' },
-            { num: '02', title: '$20/mo AI Paywalls', note: 'Locks students out of fair exam prep' },
-            { num: '03', title: 'Wrong Answers', note: 'Generic chatbots ignore board marking schemes' },
-            { num: '04', title: 'Noisy Cluttered Tabs', note: 'Ads & group chats break deep focus' },
+            { v: '$0 / query', l: 'Local WebGPU ML' },
+            { v: 'On-Device', l: 'Florence-2 OCR' },
+            { v: 'Key-Safe', l: 'Express Proxy' },
+            { v: '$0 Free', l: 'Student Access' },
+          ]
+        : slide.id === 'rust-os'
+        ? RUST_OS_ROADMAP_PHASES.slice(0, 4).map((p) => ({ v: p.timeline, l: p.title }))
+        : slide.id === 'funds'
+        ? USE_OF_FUNDS.slice(0, 4).map((u) => ({ v: `${u.pct}%`, l: u.label.split(' ')[0] }))
+        : slide.id === 'equity'
+        ? [
+            { v: 'React 19', l: '+ TypeScript UI' },
+            { v: 'Express', l: 'API Key Proxy' },
+            { v: 'WebGPU', l: 'ONNX Runtime' },
+            { v: 'Three.js', l: 'PBR 3D Labs' },
+          ]
+        : slide.id === 'problem'
+        ? [
+            { v: '11 PM', l: 'Wi-Fi Dies' },
+            { v: '$20/mo', l: 'Cloud Paywall' },
+            { v: '9 Boards', l: 'Mark Schemes' },
+            { v: 'Zero Ads', l: 'Calm Focus' },
           ]
         : slide.id === 'product'
         ? [
-            { num: '01', title: 'Drop Past Paper', note: 'Stored locally in IndexedDB — zero upload' },
-            { num: '02', title: 'Offline Vision OCR', note: 'Florence-2 reads textbook photos & equations' },
-            { num: '03', title: 'Local ML Tutor', note: 'Qwen2.5 answers offline via WebGPU / WASM' },
-            { num: '04', title: 'Safe Class Check-In', note: 'Teacher-moderated chat & free book swaps' },
+            { v: 'Step 01', l: 'Offline Vault' },
+            { v: 'Step 02', l: 'Florence-2 OCR' },
+            { v: 'Step 03', l: 'Qwen2.5 Tutor' },
+            { v: 'Step 04', l: 'Safe Class Chat' },
           ]
         : [
-            { num: '01', title: 'Safe Campus Chat', note: 'Auto-filter, mute & exam lock by teachers' },
-            { num: '02', title: 'Free Book & Gear Swap', note: 'Zero-fee student textbook exchange' },
-            { num: '03', title: 'Scholar Pocket PWA', note: '5-tab phone app that installs cleanly' },
-            { num: '04', title: 'Readable Zero-Ad UX', note: 'High-contrast glass built for late-night study' },
+            { v: 'Safe Chat', l: 'Teacher Moderated' },
+            { v: '0% Fee', l: 'Book & Gear Swap' },
+            { v: '5-Tab PWA', l: 'Scholar Pocket' },
+            { v: 'Live Now', l: 'Try Offline Free' },
           ];
-    args.push(
-      '-font', FONT_MONO, '-pointsize', '17', '-fill', slide.accentText,
-      '-annotate', `+${ix}+${ry + 42}`,
-      slide.id === 'problem'
-        ? 'ONE REAL STUDENT PAIN POINT'
-        : slide.id === 'product'
-        ? 'THE 4-STEP END-TO-END DEMO'
-        : 'IMPACT FOR STUDENT & COMMUNITY LIFE',
-    );
-    rows.forEach((r, i) => {
-      const yy = ry + 94 + i * 138;
+
+    const gap = 10;
+    const bw = Math.floor((winW - gap * (stripItems.length - 1)) / stripItems.length);
+    stripItems.forEach((it, i) => {
+      const bx = winX + i * (bw + gap);
       args.push(
         '-fill', itemBg,
-        '-stroke', i === 1 ? slide.accent : cardStroke,
-        '-strokewidth', i === 1 ? '2' : '1.5',
-        '-draw', `roundrectangle ${ix},${yy} ${ix + iw},${yy + 116} 18,18`,
+        '-stroke', i === 0 ? slide.accent : cardStroke,
+        '-strokewidth', i === 0 ? '2' : '1.2',
+        '-draw', `roundrectangle ${bx},${boxY} ${bx + bw},${boxY + boxH} 12,12`,
         '-stroke', 'none',
-        '-font', FONT_MONO, '-pointsize', '26', '-fill', slide.accentText,
-        '-annotate', `+${ix + 24}+${yy + 24}`, r.num,
-        '-font', FONT_BOLD, '-pointsize', '24', '-fill', slide.ink,
-        '-annotate', `+${ix + 82}+${yy + 25}`, escapeDrawText(r.title),
-        '-font', FONT_REG, '-pointsize', '19', '-fill', mutedInk,
-        '-annotate', `+${ix + 82}+${yy + 66}`, escapeDrawText(r.note),
+        '-font', FONT_MONO, '-pointsize', '21', '-fill', slide.accentText,
+        '-annotate', `+${bx + 14}+${boxY + 24}`, escapeDrawText(it.v),
+        '-font', FONT_BOLD, '-pointsize', '15', '-fill', slide.ink,
+        '-annotate', `+${bx + 14}+${boxY + 62}`, escapeDrawText(it.l),
       );
     });
   }
@@ -416,6 +323,48 @@ function renderSlidePng(slide: PitchSlide, idx: number, outPath: string): void {
   );
 
   execFileSync('convert', args, { stdio: 'inherit' });
+
+  // Composite real Scholar OS desktop screenshot (+ optional floating Scholar Pocket mobile shot)
+  if (hasShot && shotPath) {
+    const compArgs: string[] = [
+      outPath,
+      '(',
+      shotPath,
+      '-resize', `${imgW}x${imgH}^`,
+      '-gravity', 'North',
+      '-extent', `${imgW}x${imgH}`,
+      ')',
+      '-gravity', 'NorthWest',
+      '-geometry', `+${winX}+${winY + chromeH}`,
+      '-composite',
+    ];
+
+    if (secondaryPath && fs.existsSync(secondaryPath)) {
+      const pw = 148;
+      const ph = 312;
+      const pxPos = winX + winW - pw - 16;
+      const pyPos = winY + winH - ph - 12;
+      compArgs.push(
+        '-fill', '#050810',
+        '-stroke', '#FFFFFF',
+        '-strokewidth', '3',
+        '-draw', `roundrectangle ${pxPos - 5},${pyPos - 5} ${pxPos + pw + 5},${pyPos + ph + 5} 18,18`,
+        '-stroke', 'none',
+        '(',
+        secondaryPath,
+        '-resize', `${pw}x${ph}^`,
+        '-gravity', 'North',
+        '-extent', `${pw}x${ph}`,
+        ')',
+        '-gravity', 'NorthWest',
+        '-geometry', `+${pxPos}+${pyPos}`,
+        '-composite',
+      );
+    }
+
+    compArgs.push(outPath);
+    execFileSync('convert', compArgs, { stdio: 'inherit' });
+  }
 }
 
 async function synthesizeSpeechMp3(text: string, outPath: string): Promise<boolean> {
